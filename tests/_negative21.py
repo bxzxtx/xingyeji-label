@@ -83,6 +83,17 @@ try:
     else:
         print('case5 变红 OK (diy swap 6 cols)')
     restore()
+
+    # 6) 到期日期重算改为空操作 → diy typed value cells 断言应变红
+    s = open(logic, encoding='utf-8').read()
+    s = s.replace('DateUtil.AddSpan(baseDate, n, u)', 'string.Empty')
+    open(logic, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case6: 期望变红但 VERIFY OK')
+    else:
+        print('case6 变红 OK (diy typed value cells)')
+    restore()
 finally:
     restore()
     for f in (logic_bak, main_bak):
@@ -96,4 +107,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：5 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：6 个 case 全部证明会变红，还原后复绿')

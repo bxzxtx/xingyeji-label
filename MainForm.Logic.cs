@@ -1545,6 +1545,7 @@ namespace XingYeJiLabel
     private CheckBox chkDiyCenter, chkDiyVert, chkDiyBold;
     private NumericUpDown numDiyMm;
     private Control diyEditorCtl;
+    private bool diyBusy;   // 值格联动重算的防递归标志
     public Preset Value { get { return result; } }
     private Preset result;
 
@@ -1642,8 +1643,8 @@ namespace XingYeJiLabel
 
       // DIY 真自由条目编辑器：字段名/值/行尾文字都可改，可增删与排序；样式全局设置
       TableLayoutPanel diyEditor = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0), ColumnCount = 1 };
-      Label diyTip = new Label { Dock = DockStyle.Top, Height = 18, ForeColor = Color.DimGray, AutoEllipsis = true,
-        Text = "行 = 字段名：值＋行尾文字；段落 = 整行自由文字（无冒号）；↑↓ 排序，× 删除；字号/粗 = 单条目排版" };
+      Label diyTip = new Label { Dock = DockStyle.Top, Height = 30, ForeColor = Color.DimGray, AutoEllipsis = true,
+        Text = "行 = 字段名：值＋行尾文字；段落 = 整行自由文字；↑↓ 排序，× 删除\n日期行双击值选日期；保质期双击改数字＋单位；储存方式下拉选；到期日期自动计算" };
       diyGrid = new DataGridView();
       diyGrid.Dock = DockStyle.Top;
       diyGrid.Height = 132;
@@ -1701,38 +1702,102 @@ namespace XingYeJiLabel
         else if (e.ColumnIndex == 7 && e.RowIndex < diyGrid.Rows.Count - 1) SwapDiyRows(e.RowIndex, e.RowIndex + 1);
         else if (e.ColumnIndex == 8) { diyGrid.Rows.RemoveAt(e.RowIndex); UpdateDiyGridHeight(); }
       };
-      // 条目预置库（参考网页版「积木式添加条目」）：分组 chips 点一下即加一行，免去手敲字段名
-      FlowLayoutPanel chips = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Margin = new Padding(0), Padding = new Padding(0, 2, 0, 2) };
-      Action<string, string, string, string> mkChip = delegate(string grp, string label, string val, string right)
+      // 值格类型化编辑：字段名决定值控件——日期双击选日期、保质期双击改数字＋单位、
+      // 储存方式=下拉、到期日期自动重算（= 开封/生产日期 + 开封/普通保质期 − 1）
+      diyGrid.CellDoubleClick += delegate(object s, DataGridViewCellEventArgs e)
       {
-        Label g = new Label { Text = grp, AutoSize = true, ForeColor = Color.Gray, Margin = new Padding(4, 6, 0, 0), Font = new Font("Microsoft YaHei UI", 8F) };
-        chips.Controls.Add(g);
-        Button b = new Button { Text = "＋" + label, AutoSize = true, Margin = new Padding(1, 2, 1, 2) };
+        if (e.RowIndex < 0 || e.ColumnIndex != 2) return;
+        diyGrid.EndEdit();
+        DataGridViewRow rw = diyGrid.Rows[e.RowIndex];
+        string vt = DiyValueType(CellStr(rw.Cells[1]));
+        if (vt == "date")
+        {
+          string picked = PickDiyDate();
+          if (picked != null) rw.Cells[2].Value = picked;
+        }
+        else if (vt == "span")
+        {
+          string picked = PickDiySpan(CellStr(rw.Cells[2]));
+          if (picked != null) rw.Cells[2].Value = picked;
+        }
+      };
+      diyGrid.CellValueChanged += delegate(object s, DataGridViewCellEventArgs e)
+      {
+        if (diyBusy || e.RowIndex < 0) return;
+        diyBusy = true;
+        try
+        {
+          if (e.ColumnIndex == 1)
+          {
+            ApplyDiyValueCellType(diyGrid.Rows[e.RowIndex]);
+            RecalcDiyExpiry();
+          }
+          else if (e.ColumnIndex == 2)
+          {
+            RecalcDiyExpiry();
+          }
+        }
+        finally { diyBusy = false; }
+      };
+
+      // 条目预置库（参考网页版「积木式添加条目」）：每组一行 = 组名 + chips，点一下加一行；
+      // 带类型化默认值：日期=今天、保质期=7 天（开封保质期 15 天）、储存方式=常温、到期日期=自动计算
+      TableLayoutPanel chips = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0), ColumnCount = 2 };
+      chips.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 40));
+      chips.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+      int chipRow = 0;
+      Action<string, Action<FlowLayoutPanel>> mkGroup = delegate(string grp, Action<FlowLayoutPanel> fill)
+      {
+        Label g = new Label { Text = grp, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.Gray, Margin = new Padding(0), Font = new Font("Microsoft YaHei UI", 8F) };
+        FlowLayoutPanel fl = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Margin = new Padding(0) };
+        fill(fl);
+        chips.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        chips.Controls.Add(g, 0, chipRow);
+        chips.Controls.Add(fl, 1, chipRow);
+        chipRow++;
+      };
+      Action<FlowLayoutPanel, string, string, string> mkChip = delegate(FlowLayoutPanel fl, string label, string val, string right)
+      {
+        Button b = new Button { Text = "＋" + label, AutoSize = true, FlatStyle = FlatStyle.Popup, Margin = new Padding(1), UseVisualStyleBackColor = true };
         b.Click += delegate
         {
           diyGrid.EndEdit();
-          int idx = diyGrid.Rows.Add("row", label, val, right, "", false);
+          int idx = diyGrid.Rows.Add("row", label, DiyDefaultFor(label, val), right, "", false);
           UpdateDiyGridHeight();
+          ApplyDiyValueCellType(diyGrid.Rows[idx]);
+          RecalcDiyExpiry();
           diyGrid.CurrentCell = diyGrid.Rows[idx].Cells[1];
         };
-        chips.Controls.Add(b);
+        fl.Controls.Add(b);
       };
-      mkChip("基础", "生产日期", "", "");
-      mkChip("基础", "保质期", "", "");
-      mkChip("基础", "到期日期", "", "");
-      mkChip("基础", "储存方式", "", "");
-      mkChip("基础", "填写人", "", "");
-      mkChip("开封", "开封日期", "", "");
-      mkChip("开封", "开封保质期", "15", "");
-      mkChip("开封", "原始生产日期", "", "");
-      mkChip("自由", "净含量", "", "");
-      mkChip("自由", "批次号", "", "");
-      mkChip("自由", "产地", "", "");
-      mkChip("自由", "生产商", "", "");
-      mkChip("自由", "电话", "", "");
-      mkChip("行尾", "阴凉干燥", "", "阴凉干燥");
-      mkChip("行尾", "冷藏保存", "", "冷藏保存");
-      mkChip("行尾", "冷冻保存", "", "冷冻保存");
+      mkGroup("基础", delegate(FlowLayoutPanel fl)
+      {
+        mkChip(fl, "生产日期", "", "");
+        mkChip(fl, "保质期", "", "");
+        mkChip(fl, "到期日期", "", "");
+        mkChip(fl, "储存方式", "", "");
+        mkChip(fl, "填写人", "", "");
+      });
+      mkGroup("开封", delegate(FlowLayoutPanel fl)
+      {
+        mkChip(fl, "开封日期", "", "");
+        mkChip(fl, "开封保质期", "15 天", "");
+        mkChip(fl, "原始生产日期", "", "");
+      });
+      mkGroup("自由", delegate(FlowLayoutPanel fl)
+      {
+        mkChip(fl, "净含量", "", "");
+        mkChip(fl, "批次号", "", "");
+        mkChip(fl, "产地", "", "");
+        mkChip(fl, "生产商", "", "");
+        mkChip(fl, "电话", "", "");
+      });
+      mkGroup("行尾", delegate(FlowLayoutPanel fl)
+      {
+        mkChip(fl, "阴凉干燥", "", "阴凉干燥");
+        mkChip(fl, "冷藏保存", "", "冷藏保存");
+        mkChip(fl, "冷冻保存", "", "冷冻保存");
+      });
       Button btnAddItem = new Button { Text = "+ 自定义条目", Width = 96, Height = 26 };
       btnAddItem.Click += delegate
       {
@@ -1929,6 +1994,166 @@ namespace XingYeJiLabel
     {
       lbl.Visible = visible;
       ctl.Visible = visible;
+    }
+
+    // ---------------- DIY 值格类型化 ----------------
+
+    // 字段名 → 值控件类型：date=日期（双击选，默认今天）；span=数字＋单位（双击改）；
+    // storage=固定下拉（常温/冷藏/冷冻/阴凉干燥）；calc=到期日期（自动重算）
+    private static string DiyValueType(string label)
+    {
+      if (label == "生产日期" || label == "开封日期" || label == "原始生产日期") return "date";
+      if (label == "保质期" || label == "开封保质期") return "span";
+      if (label == "储存方式") return "storage";
+      if (label == "到期日期") return "calc";
+      return "";
+    }
+
+    private static string DiyDefaultFor(string label, string val)
+    {
+      if (!string.IsNullOrEmpty(val)) return val;
+      string t = DiyValueType(label);
+      if (t == "date") return DateUtil.Today();
+      if (t == "span") return label == "开封保质期" ? "15 天" : "7 天";
+      if (t == "storage") return "常温";
+      return "";
+    }
+
+    // "15 天" / "3 个月" / "1 年" → 数字 + day/month/year
+    private static void ParseSpan(string s, out int n, out string u)
+    {
+      n = 0; u = "day";
+      s = (s == null ? "" : s.Trim());
+      if (s.EndsWith("年")) { u = "year"; s = s.Substring(0, s.Length - 1).Trim(); }
+      else if (s.EndsWith("个月")) { u = "month"; s = s.Substring(0, s.Length - 2).Trim(); }
+      else if (s.EndsWith("月")) { u = "month"; s = s.Substring(0, s.Length - 1).Trim(); }
+      else if (s.EndsWith("天")) { u = "day"; s = s.Substring(0, s.Length - 1).Trim(); }
+      int.TryParse(s, out n);
+      if (n < 0) n = 0;
+      if (n > 3650) n = 3650;
+    }
+
+    private static string CellStr(DataGridViewCell c)
+    {
+      return Convert.ToString(c.Value == null ? "" : c.Value).Trim();
+    }
+
+    // 字段名变化后同步值格控件类型：储存方式↔下拉；日期行空值预填今天
+    private void ApplyDiyValueCellType(DataGridViewRow rw)
+    {
+      string t = DiyValueType(CellStr(rw.Cells[1]));
+      if (t == "storage")
+      {
+        if (!(rw.Cells[2] is DataGridViewComboBoxCell))
+        {
+          DataGridViewComboBoxCell vc = new DataGridViewComboBoxCell();
+          vc.Items.AddRange(new object[] { "常温", "冷藏", "冷冻", "阴凉干燥" });
+          vc.FlatStyle = FlatStyle.Popup;
+          string cur = CellStr(rw.Cells[2]);
+          rw.Cells[2] = vc;
+          rw.Cells[2].Value = vc.Items.Contains(cur) ? cur : "常温";
+        }
+      }
+      else if (rw.Cells[2] is DataGridViewComboBoxCell)
+      {
+        rw.Cells[2] = new DataGridViewTextBoxCell();
+      }
+      if (t == "date" && CellStr(rw.Cells[2]).Length == 0)
+        rw.Cells[2].Value = DateUtil.Today();
+    }
+
+    // 到期日期 = 开封日期（无则生产日期）+ 开封保质期（无则保质期）− 1（DateUtil.AddSpan 内部减）
+    private void RecalcDiyExpiry()
+    {
+      string prodDate = "", openDate = "", shelf = "", openShelf = "";
+      foreach (DataGridViewRow row in diyGrid.Rows)
+      {
+        if (row.IsNewRow) continue;
+        string lbl = CellStr(row.Cells[1]);
+        string vl = CellStr(row.Cells[2]);
+        if (lbl == "生产日期" && prodDate.Length == 0) prodDate = vl;
+        else if (lbl == "开封日期" && openDate.Length == 0) openDate = vl;
+        else if (lbl == "保质期" && shelf.Length == 0) shelf = vl;
+        else if (lbl == "开封保质期" && openShelf.Length == 0) openShelf = vl;
+      }
+      string baseDate, spanStr;
+      if (openDate.Length > 0) { baseDate = openDate; spanStr = openShelf.Length > 0 ? openShelf : shelf; }
+      else { baseDate = prodDate; spanStr = shelf; }
+      if (baseDate.Length == 0 || spanStr.Length == 0) return;
+      int n; string u;
+      ParseSpan(spanStr, out n, out u);
+      if (n <= 0) return;
+      string exp = DateUtil.AddSpan(baseDate, n, u);
+      if (exp == null || exp.Length == 0) return;
+      foreach (DataGridViewRow row in diyGrid.Rows)
+      {
+        if (row.IsNewRow) continue;
+        if (CellStr(row.Cells[1]) == "到期日期")
+          row.Cells[2].Value = exp;
+      }
+    }
+
+    // 迷你日期选择：MonthCalendar 点选即取
+    private string PickDiyDate()
+    {
+      using (Form f = new Form())
+      {
+        f.Text = "选择日期";
+        f.FormBorderStyle = FormBorderStyle.FixedDialog;
+        f.StartPosition = FormStartPosition.CenterParent;
+        f.MinimizeBox = false; f.MaximizeBox = false;
+        f.ClientSize = new Size(250, 180);
+        MonthCalendar cal = new MonthCalendar { Dock = DockStyle.Top };
+        string picked = null;
+        cal.DateSelected += delegate
+        {
+          picked = cal.SelectionStart.ToString("yyyy-MM-dd");
+          f.DialogResult = DialogResult.OK;
+          f.Close();
+        };
+        f.Controls.Add(cal);
+        f.ShowDialog(this);
+        return picked;
+      }
+    }
+
+    // 迷你保质期选择：数字＋单位（天/个月/年），存成 "15 天" 文本
+    private string PickDiySpan(string cur)
+    {
+      int n; string u;
+      ParseSpan(cur, out n, out u);
+      using (Form f = new Form())
+      {
+        f.Text = "保质期";
+        f.FormBorderStyle = FormBorderStyle.FixedDialog;
+        f.StartPosition = FormStartPosition.CenterParent;
+        f.MinimizeBox = false; f.MaximizeBox = false;
+        f.ClientSize = new Size(280, 120);
+        TableLayoutPanel t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(10, 12, 10, 0) };
+        t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 84));
+        t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        WheelNumeric num = new WheelNumeric { Minimum = 1, Maximum = 3650, Dock = DockStyle.Fill, Margin = new Padding(0, 2, 6, 2) };
+        WheelCombo unit = new WheelCombo { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, Margin = new Padding(0) };
+        unit.Items.AddRange(new object[] { "天", "个月", "年" });
+        num.Value = n <= 0 ? 7 : n;
+        unit.SelectedIndex = u == "year" ? 2 : (u == "month" ? 1 : 0);
+        Button ok = new Button { Text = "确定", DialogResult = DialogResult.OK, Width = 70, Height = 26, Margin = new Padding(0, 6, 10, 0) };
+        FlowLayoutPanel bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, 2, 0, 0) };
+        bar.Controls.Add(ok);
+        t.Controls.Add(num, 0, 0);
+        t.Controls.Add(unit, 1, 0);
+        f.Controls.Add(t);
+        f.Controls.Add(bar);
+        f.AcceptButton = ok;
+        string picked = null;
+        ok.Click += delegate
+        {
+          picked = (int)num.Value + " " + unit.Text;
+        };
+        f.ShowDialog(this);
+        return picked;
+      }
     }
 
     // ---------------- 分组管理 ----------------

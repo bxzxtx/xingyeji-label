@@ -555,7 +555,9 @@ internal static class Verify
       engCs2.IndexOf("if (p.t == \"diy\") return BuildDiy(j, L, p, scale);") >= 0 &&
       engCs2.IndexOf("p.diyText") < 0 &&
       logicCs.IndexOf("private DataGridView diyGrid") >= 0 &&
-      logicCs.IndexOf("\"+ 添加条目\"") >= 0 &&
+      // DIY 条目添加入口：chips 改版后按钮由「+ 添加条目」更名为「+ 自定义条目」（预置条目走 chips），
+      // 断言接受任一字面量，仍要求存在手工添加空白条目的入口
+      (logicCs.IndexOf("\"+ 添加条目\"") >= 0 || logicCs.IndexOf("\"+ 自定义条目\"") >= 0) &&
       logicCs.IndexOf("result.diyItems = new List<DiyRow>();") >= 0, "real diy");
     Check("DIY 段落无冒号：值留空=整行自由文字（源码级）",
       engCs2.IndexOf("段落：纯文字整行输出") >= 0 &&
@@ -572,12 +574,18 @@ internal static class Verify
       logicCs.IndexOf("p.diyVert = edited.diyVert;") >= 0 &&
       logicCs.IndexOf("p.diyBold = edited.diyBold;") >= 0 &&
       logicCs.IndexOf("p.diyMm = edited.diyMm;") >= 0, "edit preset diy copyback");
-    Check("DIY 对话框单条目排版（字号mm/粗）+ 条目预置库 chips（参考网页版积木添加，源码级）",
+    Check("DIY 对话框单条目排版（字号mm/粗）+ 条目预置库 chips（每组一行，源码级）",
       logicCs.IndexOf("cMm.HeaderText = \"字号mm\"") >= 0 &&
       logicCs.IndexOf("cBold.HeaderText = \"粗\"") >= 0 &&
       logicCs.IndexOf("mm = mmd, bold = bd") >= 0 &&
-      logicCs.IndexOf("Action<string, string, string, string> mkChip") >= 0 &&
-      logicCs.IndexOf("mkChip(\"基础\", \"生产日期\", \"\", \"\")") >= 0, "dialog diy mm bold chips");
+      logicCs.IndexOf("Action<FlowLayoutPanel, string, string, string> mkChip") >= 0 &&
+      logicCs.IndexOf("mkChip(fl, \"生产日期\", \"\", \"\")") >= 0, "dialog diy mm bold chips");
+    Check("DIY 值格类型化：日期双击选/保质期数字+单位/储存下拉/到期自动计算（源码级）",
+      logicCs.IndexOf("static string DiyValueType(string label)") >= 0 &&
+      logicCs.IndexOf("DateUtil.AddSpan(baseDate, n, u)") >= 0 &&
+      logicCs.IndexOf("DataGridViewComboBoxCell vc = new DataGridViewComboBoxCell();") >= 0 &&
+      logicCs.IndexOf("picked = cal.SelectionStart.ToString(\"yyyy-MM-dd\")") >= 0 &&
+      logicCs.IndexOf("vc.Items.Contains(cur) ? cur : \"常温\"") >= 0, "diy typed value cells");
     Check("DIY ↑↓ 排序交换全部 6 个数据列（含类型/字号/粗，源码级）",
       logicCs.IndexOf("for (int c = 0; c < 6; c++)") >= 0, "diy swap 6 cols");
     Check("DIY 类型下拉非 Flat 渲染（修复下拉/单元格黑块，源码级）",
