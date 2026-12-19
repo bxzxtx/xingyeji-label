@@ -1643,7 +1643,7 @@ namespace XingYeJiLabel
 
       // DIY 真自由条目编辑器：字段名/值/行尾文字都可改，可增删与排序；样式全局设置
       TableLayoutPanel diyEditor = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0), ColumnCount = 1 };
-      Label diyTip = new Label { Dock = DockStyle.Top, Height = 30, ForeColor = Color.DimGray, AutoEllipsis = true,
+      Label diyTip = new Label { Dock = DockStyle.Top, Height = 36, ForeColor = Color.DimGray, AutoEllipsis = true,
         Text = "行 = 字段名：值＋行尾文字；段落 = 整行自由文字；↑↓ 排序，× 删除\n日期行双击值选日期；保质期双击改数字＋单位；储存方式下拉选；到期日期自动计算" };
       diyGrid = new DataGridView();
       diyGrid.Dock = DockStyle.Top;
@@ -1742,19 +1742,19 @@ namespace XingYeJiLabel
 
       // 条目预置库（参考网页版「积木式添加条目」）：每组一行 = 组名 + chips，点一下加一行；
       // 带类型化默认值：日期=今天、保质期=7 天（开封保质期 15 天）、储存方式=常温、到期日期=自动计算
-      TableLayoutPanel chips = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0), ColumnCount = 2 };
-      chips.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 40));
-      chips.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-      int chipRow = 0;
+      // chips 容器：纵向 FlowLayoutPanel（TopDown）+ 每组一个横向 FlowLayoutPanel 行，全部 AutoSize。
+      // 不再用 TableLayoutPanel：AutoSize 行遇到 Dock=Fill 且 WrapContents 的子控件时
+      // preferred size 存在循环测量，实测「行尾」组行高被撑到 ~200px 且 chips 不渲染（中间一大块空白）
+      FlowLayoutPanel chips = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0) };
       Action<string, Action<FlowLayoutPanel>> mkGroup = delegate(string grp, Action<FlowLayoutPanel> fill)
       {
-        Label g = new Label { Text = grp, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.Gray, Margin = new Padding(0), Font = new Font("Microsoft YaHei UI", 8F) };
-        FlowLayoutPanel fl = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Margin = new Padding(0) };
+        FlowLayoutPanel row = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0), Padding = new Padding(0, 1, 0, 2) };
+        Label g = new Label { Text = grp, AutoSize = true, ForeColor = Color.Gray, Margin = new Padding(0, 7, 10, 0), Font = new Font("Microsoft YaHei UI", 8F) };
+        FlowLayoutPanel fl = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Margin = new Padding(0) };
         fill(fl);
-        chips.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        chips.Controls.Add(g, 0, chipRow);
-        chips.Controls.Add(fl, 1, chipRow);
-        chipRow++;
+        row.Controls.Add(g);
+        row.Controls.Add(fl);
+        chips.Controls.Add(row);
       };
       Action<FlowLayoutPanel, string, string, string> mkChip = delegate(FlowLayoutPanel fl, string label, string val, string right)
       {
