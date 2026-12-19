@@ -1,0 +1,31 @@
+# build outputs
+*.exe
+*.dll
+XingYeJiLabel.exe.config
+
+# local user data
+XingYeJiLabel-data.json
+tests/XingYeJiLabel-data.json
+
+# build/test residue
+csc_err.txt
+csc_smoke_err.txt
+*.err.txt
+
+# AV probing experiments (debugging residue, not part of the product)
+tests/_av_probe*
+tests/_pinyin_table.txt
+tests/_pinyin_map.json
+tests/_small_pinyin_entries.txt
+tests/_icon_probe.ps1
+tests/_version_probe.ps1
+tests/_printprobe_build.ps1
+tests/printprobe.exe
+tests/verify3.exe
+
+# offline variant experiment (kept locally, not part of the product)
+tests/_offline_variant_backup/
+
+# release artifacts
+dist/
+*.zip

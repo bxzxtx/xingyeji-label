@@ -1,0 +1,2302 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Windows.Forms;
+
+namespace XingYeJiLabel
+{
+  public partial class MainForm
+  {
+    private List<Preset> visiblePresets = new List<Preset>();
+    private bool wired = false;
+
+    // ---------------- 数据绑定 ----------------
+
+    private void BindAll()
+    {
+      updating = true;
+      BindEditor();
+      BindLayout();
+      RefreshPresetList();
+      RefreshLists();
+      RefreshListItems();
+      RefreshHistory();
+      RefreshQueue();
+      RefreshDiyGrid();
+      updating = false;
+      // 清单内容必须在 updating=false 之后再刷一次：
+      // 上面的 RefreshListItems 因 updating=true 会被函数开头直接 return，导致打开程序时清单区空白。
+      RefreshListItems();
+      if (!wired) { WireEditorChanges(); wired = true; }
+    }
+
+    // ---------------- 编辑锁 ----------------
+
+    // 编辑/删除按钮的统一开关（菜单入口在方法内另有守卫，双保险）
+    private void ApplyLock()
+    {
+      foreach (Control c in editGated) c.Enabled = !editLocked;
+      if (miUnlock != null)
+        miUnlock.Text = editLocked ? "解锁编辑（当前已锁定）" : "锁定编辑";
+    }
+
+    // 编辑类操作的入口守卫：锁定时提示并拒绝
+    private bool EnsureUnlocked()
+    {
+      if (!editLocked) return true;
+      MessageBox.Show("编辑与删除已锁定。\n请点顶部菜单「编辑 → 解锁编辑」后再操作。",
+        "编辑已锁定", MessageBoxButtons.OK, MessageBoxIcon.Information);
+      return false;
+    }
+
+    private void WireEditorChanges()
+    {
+      lstPresets.SelectedIndexChanged += delegate
+      {
+        if (updating || lstPresets.SelectedIndex < 0 || lstPresets.SelectedIndex >= visiblePresets.Count) return;
+        Preset p = visiblePresets[lstPresets.SelectedIndex];
+        if (p.id == d.activePresetId) return;
+        // 先收集旧预设的编辑值，再切换，避免旧值写进新预设状态
+        CollectEditor();
+        d.activePresetId = p.id;
+        if (p.t == "diy")
+        {
+          if (p.diyItems != null && p.diyItems.Count > 0)
+          {
+            // 真自由 DIY：预设自带条目 → 保持预设模式，预览/打印走 DIY 渲染
+            d.mode = "preset";
+          }
+          else
+          {
+            // 空白 DIY：切到自由填写（DIY 行），从零开始
+            d.mode = "free";
+            d.draft.freeLayout = "diy";
+            d.draft.diyRows.Clear();
+            d.draft.diyTitle = p.name;
+            d.draft.qty = Math.Max(1, Math.Min(99, p.qty));
+          }
+        }
+        else
+        {
+          d.mode = "preset";
+        }
+        lastPresetId = "";
+        BindEditor();
+        RefreshPreview();
+        Save();
+      };
+
+      Control[] editFields = new Control[] {
+        txtTitle, txtProdDate, txtShelf, txtStorage, txtBy,
+        txtOpenDate, txtOpenShelf, txtOrigProd, txtOrigShelf,
+        txtName, txtModel, txtSpec, txtPrice, txtDate, txtNote, txtDiyTitle
+      };
+      foreach (Control c in editFields)
+      {
+        c.TextChanged += delegate
+        {
+          if (updating) return;
+          SyncMirrors();
+          CollectEditor();
+          RefreshPreview();
+        };
+        c.Leave += delegate
+        {
+          if (updating) return;
+          CollectEditor();
+          Save();
+        };
+      }
+      CheckBox[] cbs = new CheckBox[] { cbShowModel, cbShowSpec, cbShowNote, cbShowPrice, cbShowDate, cbFreeBorder };
+      foreach (CheckBox c in cbs)
+      {
+        c.CheckedChanged += delegate
+        {
+          if (updating) return;
+          CollectEditor();
+          RefreshPreview();
+        };
+      }
+      numQty.ValueChanged += delegate
+      {
+        if (updating) return;
+        CollectEditor();
+        Save();
+      };
+    }
+
+    private void BindEditor()
+    {
+      bool prevUpdating = updating;
+      updating = true;
+      rbModePreset.Checked = d.mode != "free";
+      rbModeFree.Checked = d.mode == "free";
+      panelPreset.Visible = d.mode != "free";
+      panelFree.Visible = d.mode == "free";
+
+      Preset p = LabelBuilder.FindPreset(d, d.activePresetId);
+      if (p != null && lastPresetId != p.id)
+      {
+        ApplyPresetDefaults(p);
+        lastPresetId = p.id;
+      }
+      UpdatePresetFieldVisibility(p);
+
+      PresetValues v = d.presetState;
+      txtTitle.Text = v.title;
+      txtProdDate.Text = v.prodDate;
+      txtShelf.Text = v.shelf;
+      txtStorage.Text = v.storage;
+      txtBy.Text = v.by;
+      txtOpenDate.Text = v.openDate;
+      txtOpenShelf.Text = v.openShelf;
+      txtOrigProd.Text = v.origProdDate;
+      txtOrigShelf.Text = v.origShelf;
+      SyncMirrors();
+      RecalcExpiry();
+      RecalcOpenExpiry();
+
+      FreeData f = d.draft;
+      rbClassic.Checked = f.freeLayout != "diy";
+      rbDiy.Checked = f.freeLayout == "diy";
+      ApplyFreeLayout();
+      txtName.Text = f.name;
+      txtModel.Text = f.model;
+      txtSpec.Text = f.spec;
+      txtPrice.Text = f.price;
+      txtDate.Text = f.date;
+      txtNote.Text = f.note;
+      cbShowModel.Checked = f.show.model;
+      cbShowSpec.Checked = f.show.spec;
+      cbShowNote.Checked = f.show.note;
+      cbShowPrice.Checked = f.show.price;
+      cbShowDate.Checked = f.show.date;
+      cbFreeBorder.Checked = f.border;
+      txtDiyTitle.Text = f.diyTitle;
+      numQty.Value = Math.Max(1, Math.Min(99, f.qty));
+      updating = prevUpdating;
+    }
+
+    private void UpdatePresetFieldVisibility(Preset p)
+    {
+      bool open = p != null && p.t == "open";
+      bool diy = p != null && p.t == "diy";
+      if (panelProdFields != null) panelProdFields.Visible = !open && !diy;
+      if (panelOpenFields != null) panelOpenFields.Visible = open;
+    }
+
+    private void SyncMirrors()
+    {
+      Control[] all = this.Controls.Find("txtTitleMirror", true);
+      if (all.Length > 0) all[0].Text = txtTitle.Text;
+      all = this.Controls.Find("txtStorageMirror", true);
+      if (all.Length > 0) all[0].Text = txtStorage.Text;
+      all = this.Controls.Find("txtByMirror", true);
+      if (all.Length > 0) all[0].Text = txtBy.Text;
+    }
+
+    private void ApplyMode()
+    {
+      panelPreset.Visible = d.mode != "free";
+      panelFree.Visible = d.mode == "free";
+      CollectEditor();
+      RefreshPreview();
+      Save();
+    }
+
+    private void ApplyFreeLayout()
+    {
+      panelClassic.Visible = d.draft.freeLayout != "diy";
+      panelDiy.Visible = d.draft.freeLayout == "diy";
+      RefreshDiyGrid();
+    }
+
+    private void CollectEditor()
+    {
+      if (updating) return;
+      if (d.mode == "preset")
+      {
+        PresetValues v = d.presetState;
+        v.title = txtTitle.Text.Trim();
+        v.prodDate = txtProdDate.Text.Trim();
+        v.shelf = txtShelf.Text.Trim();
+        v.storage = txtStorage.Text.Trim();
+        v.by = txtBy.Text.Trim();
+        v.openDate = txtOpenDate.Text.Trim();
+        v.openShelf = txtOpenShelf.Text.Trim();
+        v.origProdDate = txtOrigProd.Text.Trim();
+        v.origShelf = txtOrigShelf.Text.Trim();
+        v.expiry = lblExpiry.Text.Trim();
+        v.openExpiry = txtOpenExpiry.Text.Trim();
+      }
+      else
+      {
+        FreeData f = d.draft;
+        f.name = txtName.Text;
+        f.model = txtModel.Text;
+        f.spec = txtSpec.Text;
+        f.price = txtPrice.Text;
+        f.date = txtDate.Text;
+        f.note = txtNote.Text;
+        f.show.model = cbShowModel.Checked;
+        f.show.spec = cbShowSpec.Checked;
+        f.show.note = cbShowNote.Checked;
+        f.show.price = cbShowPrice.Checked;
+        f.show.date = cbShowDate.Checked;
+        f.border = cbFreeBorder.Checked;
+        f.freeLayout = rbDiy.Checked ? "diy" : "classic";
+        f.diyTitle = txtDiyTitle.Text;
+        f.qty = (int)numQty.Value;
+        CollectDiy();
+      }
+      d.draft.qty = (int)numQty.Value;
+    }
+
+    private void BindLayout()
+    {
+      bool prevUpdating = updating;
+      updating = true;
+      LayoutSettings l = d.layout;
+      // 兼容历史坏数据：纸 40mm 却把标签设成 60mm，加载时先把标签缩回纸内，
+      // 否则一打开程序标题就被推到右边并溢出纸张。
+      l.FitLabelToPaper(false);
+      // 纸张预设下拉：按当前宽高反推最接近的预设（兼容旧数据）
+      string pkey = string.IsNullOrEmpty(l.paper) ? PaperCatalog.MatchKey(l.paperW, l.paperH) : l.paper;
+      PaperPreset pp = PaperCatalog.Find(pkey);
+      if (pp == null || (pp.w > 0 && (Math.Abs(pp.w - l.paperW) > 1 || Math.Abs(pp.h - l.paperH) > 1)))
+        pkey = PaperCatalog.MatchKey(l.paperW, l.paperH);
+      for (int i = 0; i < cmbPaper.Items.Count; i++)
+      {
+        PaperPreset item = PaperCatalog.All[i];
+        if (item.key == pkey) { cmbPaper.SelectedIndex = i; break; }
+      }
+      numPaperW.Value = Clamp(l.paperW, numPaperW);
+      numPaperH.Value = Clamp(l.paperH, numPaperH);
+      numMarginL.Value = Clamp(l.marginLeft, numMarginL);
+      numMarginT.Value = Clamp(l.marginTop, numMarginT);
+      numLabelW.Value = Clamp(l.labelW, numLabelW);
+      numLabelH.Value = Clamp(l.labelH, numLabelH);
+      numGap.Value = Clamp(l.gap, numGap);
+      numTitleMm.Value = Clamp(l.titleMm, numTitleMm);
+      numRowMm.Value = Clamp(l.rowMm, numRowMm);
+      numRowH.Value = Clamp(l.rowH, numRowH);
+      numRowGap.Value = Clamp(l.rowGap, numRowGap);
+      numXScale.Value = Clamp(l.xScale, numXScale);
+      SetWeightCombo(cmbTitleWeight, l.titleWeight);
+      SetWeightCombo(cmbRowWeight, l.rowWeight);
+      numIndent.Value = Clamp(l.indentMm, numIndent);
+      numDotThreshold.Value = Clamp(l.dotThreshold, numDotThreshold);
+      numInk.Value = Clamp(l.inkMm, numInk);
+      // DropDownList 模式下 Text 赋值对不在列表中的值无效：先动态补入再选中（兼容旧数据自定义字体）
+      if (cmbFont.Items.IndexOf(l.fontName) < 0) cmbFont.Items.Add(l.fontName);
+      cmbFont.SelectedItem = l.fontName;
+      cmbOrientation.SelectedIndex = l.paperW >= l.paperH ? 0 : 1;
+      cmbDateSep.SelectedIndex = l.dateSep == "-" ? 1 : (l.dateSep == "/" ? 2 : (l.dateSep == "年月日" ? 3 : 0));
+      cmbPrinter.SelectedIndex = -1;
+      for (int i = 0; i < cmbPrinter.Items.Count; i++)
+        if (string.Equals((string)cmbPrinter.Items[i], l.printerName, StringComparison.OrdinalIgnoreCase))
+        { cmbPrinter.SelectedIndex = i; break; }
+      cbBorder.Checked = l.border;
+      updating = prevUpdating;
+    }
+
+    // 选择纸张预设：填入纸宽/纸高，标签尺寸钳制到不超过纸张。
+    // 选 A4 后用户把标签宽高设成 40×30 即可自动多列拼版。
+    private void ApplyPaperPreset()
+    {
+      if (updating || cmbPaper.SelectedIndex < 0 || cmbPaper.SelectedIndex >= PaperCatalog.All.Length) return;
+      PaperPreset pp = PaperCatalog.All[cmbPaper.SelectedIndex];
+      d.layout.paper = pp.key;
+      if (pp.w > 0)
+      {
+        d.layout.paperW = pp.w;
+        d.layout.paperH = pp.h;
+        // 标签不得超过纸张；标签纸预设让标签=纸张（单张）
+        if (pp.key.StartsWith("label") || d.layout.labelW > pp.w || d.layout.labelH > pp.h)
+        {
+          d.layout.labelW = Math.Min(d.layout.labelW, pp.w);
+          d.layout.labelH = Math.Min(d.layout.labelH, pp.h);
+          if (pp.key.StartsWith("label"))
+          {
+            // 标签纸：标签尺寸直接等于纸张，边距/间距归零，单张输出
+            d.layout.labelW = pp.w;
+            d.layout.labelH = pp.h;
+            d.layout.marginLeft = 0;
+            d.layout.marginTop = 0;
+            d.layout.gap = 0;
+          }
+        }
+      }
+      bool prev = updating;
+      updating = true;
+      BindLayout();
+      updating = prev;
+      RefreshPreview(); Save();
+    }
+
+    private static decimal Clamp(double v, NumericUpDown n)
+    {
+      decimal dv = (decimal)v;
+      if (dv < n.Minimum) dv = n.Minimum;
+      if (dv > n.Maximum) dv = n.Maximum;
+      return dv;
+    }
+
+    // 粗细下拉：把 "700（粗体）" 这类文本解析成 700；非数字回落到 400（常规）
+    private static int ParseWeight(string s)
+    {
+      if (s == null) return 400;
+      string digits = "";
+      for (int i = 0; i < s.Length; i++) if (s[i] >= '0' && s[i] <= '9') digits += s[i];
+      int v;
+      if (int.TryParse(digits, out v) && v >= 100) return v;
+      return 400;
+    }
+
+    // 把当前 weight 吸附到下拉里最接近的有效档位（兼容旧数据里 621/702 这类无效整数）
+    private static void SetWeightCombo(ComboBox cb, int weight)
+    {
+      int best = 0, bestDiff = int.MaxValue;
+      for (int i = 0; i < cb.Items.Count; i++)
+      {
+        int diff = Math.Abs(ParseWeight((string)cb.Items[i]) - weight);
+        if (diff < bestDiff) { bestDiff = diff; best = i; }
+      }
+      cb.SelectedIndex = best;
+    }
+
+    private void ReadLayoutUI() { ReadLayoutUI(false); }
+
+    private void ReadLayoutUI(bool labelChanged)
+    {
+      if (updating) return;
+      LayoutSettings l = d.layout;
+      double oldW = l.paperW, oldH = l.paperH;
+      l.paperW = (double)numPaperW.Value; l.paperH = (double)numPaperH.Value;
+      // 手动改了纸宽/纸高：预设 key 更新为最接近的预设或 custom
+      if (Math.Abs(oldW - l.paperW) > 0.01 || Math.Abs(oldH - l.paperH) > 0.01)
+        l.paper = PaperCatalog.MatchKey(l.paperW, l.paperH);
+      l.marginLeft = (double)numMarginL.Value; l.marginTop = (double)numMarginT.Value;
+      l.labelW = (double)numLabelW.Value; l.labelH = (double)numLabelH.Value;
+      // 标签超出纸面时协调：改标签自动扩纸，改纸自动缩标签。
+      // 否则会出现“纸 40mm、标签 60mm”，标题被推到右侧并溢出纸张。
+      if (l.FitLabelToPaper(labelChanged))
+      {
+        bool prev = updating;
+        updating = true;
+        numPaperW.Value = Clamp(l.paperW, numPaperW);
+        numPaperH.Value = Clamp(l.paperH, numPaperH);
+        numLabelW.Value = Clamp(l.labelW, numLabelW);
+        numLabelH.Value = Clamp(l.labelH, numLabelH);
+        l.paper = PaperCatalog.MatchKey(l.paperW, l.paperH);
+        for (int i = 0; i < cmbPaper.Items.Count; i++)
+          if (PaperCatalog.All[i].key == l.paper) { cmbPaper.SelectedIndex = i; break; }
+        updating = prev;
+      }
+      l.gap = (double)numGap.Value;
+      l.titleMm = (double)numTitleMm.Value; l.rowMm = (double)numRowMm.Value;
+      l.rowH = (double)numRowH.Value; l.rowGap = (double)numRowGap.Value;
+      l.xScale = (int)numXScale.Value;
+      l.titleWeight = ParseWeight(cmbTitleWeight.Text); l.rowWeight = ParseWeight(cmbRowWeight.Text);
+      l.indentMm = (double)numIndent.Value;
+      l.dotThreshold = (double)numDotThreshold.Value; l.inkMm = (double)numInk.Value;
+      l.fontName = string.IsNullOrEmpty(cmbFont.Text.Trim()) ? "宋体" : cmbFont.Text.Trim();
+      // 方向与纸宽高一致：宽纸=横向(landscape)，高纸=纵向(portrait)；只做数据兼容存储
+      l.orientation = cmbOrientation.SelectedIndex == 1 ? "portrait" : "landscape";
+      l.dateSep = cmbDateSep.SelectedIndex == 1 ? "-" : (cmbDateSep.SelectedIndex == 2 ? "/" :
+        (cmbDateSep.SelectedIndex == 3 ? "年月日" : "."));
+      string pn = cmbPrinter.SelectedIndex > 0 ? (string)cmbPrinter.Items[cmbPrinter.SelectedIndex] : "";
+      // 兼容旧文本：不是“使用系统默认打印机”
+      if (pn != null && pn.IndexOf("默认") >= 0 && cmbPrinter.SelectedIndex == 0) pn = "";
+      l.printerName = pn == null ? "" : pn;
+      l.border = cbBorder.Checked;
+    }
+
+    private void RecalcExpiry()
+    {
+      lblExpiry.Text = DateUtil.AddShelf(txtProdDate.Text.Trim(), txtShelf.Text);
+    }
+
+    private void RecalcOpenExpiry()
+    {
+      txtOpenExpiry.Text = DateUtil.AddShelf(txtOpenDate.Text.Trim(), txtOpenShelf.Text);
+    }
+
+    private void ApplyPresetDefaults(Preset p)
+    {
+      PresetValues v = d.presetState;
+      string today = DateUtil.Today();
+      string shelfText = DateUtil.ShelfText(p.shelf, p.unit);
+      v.title = p.name;
+      v.prodDate = today;
+      v.shelf = shelfText;
+      v.expiry = DateUtil.AddSpan(today, p.shelf, p.unit);
+      v.storage = p.storage;
+      v.by = p.by;
+      v.openDate = today;
+      v.openShelf = shelfText;
+      v.openExpiry = DateUtil.AddSpan(today, p.shelf, p.unit);
+      // 原始生产日期/原始保质期默认留空：给手写原材料信息用，空值不打印
+      v.origProdDate = "";
+      v.origShelf = "";
+      numQty.Value = Math.Max(1, Math.Min(99, p.qty));
+      d.draft.qty = p.qty;
+    }
+
+    // 预设默认填写值：日期=今天、保质期带单位、到期按单位精确计算
+    private PresetValues DefaultValuesFor(Preset p)
+    {
+      PresetValues v = new PresetValues();
+      string today = DateUtil.Today();
+      string shelfText = DateUtil.ShelfText(p.shelf, p.unit);
+      v.title = p.name; v.prodDate = today; v.shelf = shelfText;
+      v.expiry = DateUtil.AddSpan(today, p.shelf, p.unit);
+      v.storage = p.storage; v.by = p.by;
+      v.openDate = today; v.openShelf = shelfText;
+      v.openExpiry = DateUtil.AddSpan(today, p.shelf, p.unit);
+      // 原始生产日期/原始保质期默认留空：这是给手写原材料信息用的，标签上空值不打印
+      v.origProdDate = ""; v.origShelf = "";
+      return v;
+    }
+
+    // ---------------- 列表刷新 ----------------
+
+    // chip 字号：中文（全部/生产/开封）在 30px 高按钮里用 8.5pt 避免上下被截，字母/DIY 用 9pt
+    private static float ChipFontSize(string text)
+    {
+      if (string.IsNullOrEmpty(text)) return 9f;
+      foreach (char c in text) if (c > 0x7f) return 8.5f;
+      return 9f;
+    }
+
+    // 字母索引条：全部 + A-Z，点击过滤，再点同一字母或「全部」取消
+    private void AddLetterChip(string text)
+    {
+      Button b = new Button
+      {
+        Text = text,
+        // 「全部」两汉字在 9pt 下垂直空间不够会被截：高度 30px + 该按钮单独 8.5pt，宽度仍 58px 居中
+        Width = text == "全部" ? 58 : 32,
+        Height = 30,
+        TextAlign = ContentAlignment.MiddleCenter,
+        FlatStyle = FlatStyle.Flat,
+        Margin = new Padding(1),
+        Padding = new Padding(0),
+        Tag = text,
+        Font = new Font("Microsoft YaHei", ChipFontSize(text))
+      };
+      b.FlatAppearance.BorderColor = Color.Gainsboro;
+      b.Click += delegate
+      {
+        string t = (string)b.Tag;
+        if (t == "全部") letterFilter = "";
+        else letterFilter = letterFilter == t ? "" : t;
+        UpdateLetterChipStyles();
+        RefreshPresetList();
+      };
+      letterBar.Controls.Add(b);
+    }
+
+    private void UpdateLetterChipStyles()
+    {
+      if (letterBar == null) return;
+      foreach (Control c in letterBar.Controls)
+      {
+        bool on = letterFilter.Length == 0 ? (string)c.Tag == "全部" : (string)c.Tag == letterFilter;
+        c.BackColor = on ? Color.FromArgb(219, 235, 255) : SystemColors.Control;
+        c.ForeColor = on ? Color.FromArgb(0, 80, 160) : Color.Black;
+      }
+    }
+
+    // 类型 tab 栏：全部 / 生产 / 开封 / DIY，点选即切换（样式与字母索引条一致）
+    private void AddTypeChip(string text, int idx)
+    {
+      Button b = new Button
+      {
+        Text = text,
+        Width = text == "全部" ? 58 : 52,
+        Height = 30,
+        TextAlign = ContentAlignment.MiddleCenter,
+        FlatStyle = FlatStyle.Flat,
+        Margin = new Padding(1),
+        Padding = new Padding(0),
+        Tag = idx,
+        Font = new Font("Microsoft YaHei", ChipFontSize(text))
+      };
+      b.FlatAppearance.BorderColor = Color.Gainsboro;
+      b.Click += delegate
+      {
+        typeFilter = idx;
+        UpdateTypeChipStyles();
+        RefreshPresetList();
+      };
+      typeBar.Controls.Add(b);
+    }
+
+    private void UpdateTypeChipStyles()
+    {
+      if (typeBar == null) return;
+      foreach (Control c in typeBar.Controls)
+      {
+        bool on = (int)c.Tag == typeFilter;
+        c.BackColor = on ? Color.FromArgb(219, 235, 255) : SystemColors.Control;
+        c.ForeColor = on ? Color.FromArgb(0, 80, 160) : Color.Black;
+      }
+    }
+
+    // GB2312 区位 → 拼音首字母边界表（经典 23 区，覆盖 A-Z 中有汉字初始的全部字母）
+    private static readonly int[] PyCode = { 45217, 45253, 45761, 46318, 46826, 47010, 47297, 47614,
+      48119, 49062, 49324, 49858, 50071, 50390, 50614, 50622, 50906, 51387, 51446, 52218, 52698, 52980, 53689 };
+    private const string PyLetters = "ABCDEFGHJKLMNOPQRSTWXYZ";
+
+    // 名称的索引字母：拉丁字母取首字母，汉字取拼音首字母（GB2312 区位推算），数字/其它归 #
+    public static string NameIndexLetter(string name)
+    {
+      if (string.IsNullOrEmpty(name)) return "#";
+      char c = char.ToUpperInvariant(name[0]);
+      if (c >= 'A' && c <= 'Z') return c.ToString();
+      if (c >= '0' && c <= '9') return "#";
+      try
+      {
+        byte[] arr = System.Text.Encoding.GetEncoding("gb2312").GetBytes(name.Substring(0, 1));
+        if (arr.Length == 2)
+        {
+          int code = arr[0] * 256 + arr[1];
+          if (code >= PyCode[0])
+          {
+            for (int i = PyCode.Length - 1; i >= 0; i--)
+              if (code >= PyCode[i]) return PyLetters[i].ToString();
+          }
+        }
+      }
+      catch { /* 编码表不可用时归 # */ }
+      return "#";
+    }
+
+    // 照搬网页版 filteredPresets：标题包含 → 全拼包含 → 首字母串包含 → 纯字母子序列
+    // 网页版：name.includes(q) || full.includes(q) || initials.includes(q) || /^[a-z]+$/.test(q) && isSubSeq(q, initials)
+    private static bool WebLikeSearch(Preset p, string q)
+    {
+      if (q.Length == 0) return true;
+      if (p.name != null && p.name.ToLowerInvariant().IndexOf(q) >= 0) return true;
+      string full = Pinyin.Full(p.name);
+      string initials = Pinyin.Initials(p.name);
+      if (full.IndexOf(q) >= 0 || initials.IndexOf(q) >= 0) return true;
+      return Pinyin.IsLowerAscii(q) && Pinyin.IsSubSeq(q, initials);
+    }
+
+    private List<Preset> FilteredPresets()
+    {
+      string q = search.Text.Trim().ToLowerInvariant();
+      int f = typeFilter;   // 类型 tab 栏：0=全部 1=生产 2=开封 3=DIY
+      string gf = groupFilter == null || groupFilter.SelectedIndex <= 0 ? "" :
+        (string)groupFilter.SelectedItem;
+      if (gf == "（未分组）") gf = "";
+      string letter = letterFilter.ToLowerInvariant();
+      List<Preset> outp = new List<Preset>();
+      foreach (Preset p in d.presets)
+      {
+        if (f == 1 && p.t != "prod") continue;
+        if (f == 2 && p.t != "open") continue;
+        if (f == 3 && p.t != "diy") continue;
+        if (gf != null && gf.Length > 0 && p.group != gf) continue;
+        if (!WebLikeSearch(p, q)) continue;
+        // 字母索引同网页版：名称任意位置的字首字母命中即计入（不是只看第一个字）
+        if (letter.Length > 0 && Pinyin.Initials(p.name).IndexOf(letter) < 0) continue;
+        outp.Add(p);
+      }
+      return outp;
+    }
+
+    // 分组下拉选项随预设库实际分组动态重建，尽量保持当前选择
+    private void BindGroupFilter()
+    {
+      if (groupFilter == null) return;
+      List<string> groups = new List<string>();
+      bool hasEmpty = false;
+      foreach (Preset p in d.presets)
+      {
+        if (string.IsNullOrEmpty(p.group)) { hasEmpty = true; continue; }
+        if (groups.IndexOf(p.group) < 0) groups.Add(p.group);
+      }
+      groups.Sort(string.CompareOrdinal);
+      if (hasEmpty) groups.Add("（未分组）");
+
+      string keep = groupFilter.SelectedIndex > 0 ? (string)groupFilter.SelectedItem : null;
+      bool prevUpdating = updating;
+      updating = true;
+      groupFilter.Items.Clear();
+      groupFilter.Items.Add("全部分组");
+      foreach (string g in groups) groupFilter.Items.Add(g);
+      int sel = 0;
+      if (keep != null)
+        for (int i = 1; i < groupFilter.Items.Count; i++)
+          if ((string)groupFilter.Items[i] == keep) { sel = i; break; }
+      groupFilter.SelectedIndex = sel;
+      updating = prevUpdating;
+    }
+
+    private void RefreshPresetList()
+    {
+      bool prevUpdating = updating;
+      updating = true;
+      BindGroupFilter();
+      visiblePresets = FilteredPresets();
+      lstPresets.Items.Clear();
+      foreach (Preset p in visiblePresets)
+        lstPresets.Items.Add(p.name);   // 条目内容由 DrawPresetItem 自绘（两行卡片）
+      int sel = -1;
+      for (int i = 0; i < visiblePresets.Count; i++)
+        if (visiblePresets[i].id == d.activePresetId) { sel = i; break; }
+      if (sel >= 0) lstPresets.SelectedIndex = sel;
+      lblPresetCount.Text = "显示 " + visiblePresets.Count + " / 共 " + d.presets.Count + " 个预设（双击加入队列）";
+      updating = prevUpdating;
+    }
+
+    // 预设库两行卡片：第一行 类型+分组+品名，第二行 常规信息（保质期 · 储存方式 · 默认张数）
+    private void DrawPresetItem(object sender, DrawItemEventArgs e)
+    {
+      if (e.Index < 0 || e.Index >= visiblePresets.Count) return;
+      Preset p = visiblePresets[e.Index];
+      bool sel = (e.State & DrawItemState.Selected) != DrawItemState.None;
+      using (Brush bg = new SolidBrush(sel ? Color.FromArgb(226, 240, 229) : Color.White))
+        e.Graphics.FillRectangle(bg, e.Bounds);
+      string tag = p.t == "open" ? "[开封] " : (p.t == "diy" ? "[DIY] " : "[生产] ");
+      string head = tag + (p.group != null && p.group.Length > 0 ? p.group + "·" : "") + p.name;
+      string info = PresetInfoLine(p);
+      using (Font fHead = new Font("Microsoft YaHei", 9f, FontStyle.Bold))
+      using (Font fInfo = new Font("Microsoft YaHei", 8.5f))
+      {
+        // 42px 行高：标题 18px + 信息 17px，各留 3~4px 上下空隙，避免文字底部被下一行裁掉
+        Rectangle rHead = new Rectangle(e.Bounds.X + 3, e.Bounds.Y + 3, e.Bounds.Width - 6, 18);
+        Rectangle rInfo = new Rectangle(e.Bounds.X + 3, e.Bounds.Y + 22, e.Bounds.Width - 6, 17);
+        TextRenderer.DrawText(e.Graphics, head, fHead, rHead,
+          sel ? Color.FromArgb(27, 94, 32) : Color.Black,
+          TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
+        TextRenderer.DrawText(e.Graphics, info, fInfo, rInfo, Color.DimGray,
+          TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
+      }
+      if (sel) e.DrawFocusRectangle();
+    }
+
+    // 常规信息行：保质期 7 天 · 冷冻 · 默认 1 张（保质期/储存方式为空时自动跳过）
+    private static string PresetInfoLine(Preset p)
+    {
+      List<string> parts = new List<string>();
+      string shelf = DateUtil.ShelfText(p.shelf, p.unit);
+      if (shelf.Length > 0) parts.Add("保质期 " + shelf);
+      if (p.storage != null && p.storage.Trim().Length > 0) parts.Add(p.storage.Trim());
+      parts.Add(p.qty > 1 ? "默认 " + p.qty + " 张" : "默认 1 张");
+      return string.Join(" · ", parts.ToArray());
+    }
+
+    private LabelList ActiveList()
+    {
+      foreach (LabelList l in d.lists) if (l.id == d.activeListId) return l;
+      return d.lists.Count > 0 ? d.lists[0] : null;
+    }
+
+    private void RefreshLists()
+    {
+      bool prevUpdating = updating;
+      updating = true;
+      lstLists.Items.Clear();
+      foreach (LabelList l in d.lists) lstLists.Items.Add(l.name);
+      int sel = -1;
+      for (int i = 0; i < d.lists.Count; i++) if (d.lists[i].id == d.activeListId) sel = i;
+      if (sel < 0 && d.lists.Count > 0) sel = 0;
+      if (sel >= 0)
+      {
+        lstLists.SelectedIndex = sel;
+        d.activeListId = d.lists[sel].id;
+      }
+      updating = prevUpdating;
+      RefreshListItems();
+    }
+
+    private void RefreshListItems()
+    {
+      if (updating) return;
+      LabelList l = ActiveList();
+      bool prevUpdating = updating;
+      updating = true;
+      dgvListItems.Rows.Clear();
+      if (l != null)
+        foreach (ListItem it in l.items)
+          dgvListItems.Rows.Add(new object[] { it.on ? "✓" : "", it.name, it.qty });
+      updating = prevUpdating;
+    }
+
+    private void RefreshHistory()
+    {
+      lstHistory.Items.Clear();
+      foreach (HistoryEntry h in d.history)
+        lstHistory.Items.Add(h.time + "  " + h.name + "  ×" + h.qty);
+    }
+
+    private void RefreshQueue()
+    {
+      RefreshQueue(false);
+    }
+
+    private void RefreshQueue(bool rebuild)
+    {
+      bool prevUpdating = updating;
+      updating = true;
+      dgvQueue.Rows.Clear();
+      foreach (QueueItem q in d.queue)
+        dgvQueue.Rows.Add(new object[] { q.name, "−", q.qty, "+", "×" });
+      updating = prevUpdating;
+      UpdateQueueTotals();
+    }
+
+    // 只刷新合计文案，不动表格行（供份数微调用，避免闪烁）
+    private void UpdateQueueTotals()
+    {
+      int total = 0;
+      foreach (QueueItem q in d.queue) total += q.qty;
+      if (lblQueueCount != null)
+        lblQueueCount.Text = "队列 " + d.queue.Count + " 项 · 共 " + total + " 张";
+      if (btnPrintAll != null) btnPrintAll.Text = total > 0 ? "打印全部 · " + total + " 张" : "打印全部";
+    }
+
+    private void RefreshDiyGrid()
+    {
+      if (dgvDiy == null) return;
+      bool prevUpdating = updating;
+      updating = true;
+      dgvDiy.Rows.Clear();
+      foreach (DiyRow r in d.draft.diyRows)
+        dgvDiy.Rows.Add(new object[] { r.kind, r.label, r.value, r.right,
+          r.mm > 0 ? (object)r.mm.ToString("0.0") : "", r.bold, r.id });
+      updating = prevUpdating;
+    }
+
+    private void CollectDiy()
+    {
+      if (dgvDiy == null || updating) return;
+      List<DiyRow> rows = new List<DiyRow>();
+      foreach (DataGridViewRow row in dgvDiy.Rows)
+      {
+        if (row.IsNewRow) continue;
+        DiyRow r = new DiyRow();
+        r.id = Convert.ToString(row.Cells["Id"].Value);
+        if (string.IsNullOrEmpty(r.id)) r.id = "dr_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+        r.kind = Convert.ToString(row.Cells["Kind"].Value) == "para" ? "para" : "row";
+        r.label = Convert.ToString(row.Cells["Label"].Value);
+        r.value = Convert.ToString(row.Cells["Value"].Value);
+        r.right = Convert.ToString(row.Cells["Right"].Value);
+        double mm;
+        double.TryParse(Convert.ToString(row.Cells["Mm"].Value), out mm);
+        r.mm = mm;
+        r.bold = Convert.ToBoolean(row.Cells["Bold"].Value);
+        rows.Add(r);
+      }
+      d.draft.diyRows = rows;
+    }
+
+    private void AddDiyRow(bool para)
+    {
+      CollectDiy();
+      DiyRow r = new DiyRow();
+      r.id = "dr_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+      r.kind = para ? "para" : "row";
+      d.draft.diyRows.Add(r);
+      RefreshDiyGrid(); RefreshPreview(); Save();
+    }
+
+    private void MoveDiy(int delta)
+    {
+      if (dgvDiy.CurrentRow == null || dgvDiy.CurrentRow.Index < 0) return;
+      int i = dgvDiy.CurrentRow.Index;
+      CollectDiy();
+      int j = i + delta;
+      if (j < 0 || j >= d.draft.diyRows.Count) return;
+      DiyRow r = d.draft.diyRows[i];
+      d.draft.diyRows.RemoveAt(i);
+      d.draft.diyRows.Insert(j, r);
+      RefreshDiyGrid();
+      if (j < dgvDiy.Rows.Count) dgvDiy.CurrentCell = dgvDiy.Rows[j].Cells["Label"];
+      RefreshPreview(); Save();
+    }
+
+    private void DeleteDiy()
+    {
+      if (dgvDiy.CurrentRow == null || dgvDiy.CurrentRow.Index < 0) return;
+      int i = dgvDiy.CurrentRow.Index;
+      CollectDiy();
+      if (i >= d.draft.diyRows.Count) return;
+      d.draft.diyRows.RemoveAt(i);
+      RefreshDiyGrid(); RefreshPreview(); Save();
+    }
+
+    private void RefreshPreview()
+    {
+      if (picPreview == null) return;
+      CollectEditorSilent();
+      LabelJob job = LabelBuilder.BuildCurrent(d);
+      if (currentJob == null || currentJob.paperW != job.paperW || currentJob.paperH != job.paperH || currentJob.orientation != job.orientation)
+      {
+        previewZoom = 1.0; // 纸张变化时重置到适应
+        previewAutoFit = true;
+      }
+      currentJob = job;
+
+      // 用高分辨率位图渲染整张纸（含自动拼版），避免放大时像“字体变了”
+      double renderPpm = 10.0; // ~254dpi
+      // 第一格是当前编辑/选中的标签，后面接队列项：切换预设或改内容时预览立即更新
+      List<LabelJob> sheetJobs = LabelBuilder.BuildPreviewSheet(d.layout, job, d.queue, d.draft.scale);
+      Image oldImg = picPreview.Image;
+      picPreview.Image = GdiEngine.RenderPreview(d.layout, sheetJobs, renderPpm);
+      if (oldImg != null) oldImg.Dispose();
+
+      LayoutPreviewBox();
+
+      string modeName = d.mode == "free" ? "自由填写" : "预设标签";
+      string who = d.mode == "free"
+        ? (d.draft.freeLayout == "diy" ? (d.draft.diyTitle == null || d.draft.diyTitle.Trim().Length == 0 ? "DIY 标签" : d.draft.diyTitle.Trim()) : (d.draft.name == null || d.draft.name.Trim().Length == 0 ? "未命名" : d.draft.name.Trim()))
+        : (d.presetState.title == null || d.presetState.title.Trim().Length == 0 ? "未选择预设" : d.presetState.title.Trim());
+      int pct = (int)Math.Round(previewZoom * 100);
+      lblPreviewNote.Text = who + " · " + modeName + " · " + d.layout.paperW.ToString("0") + "×" + d.layout.paperH.ToString("0") + "mm · " + pct + "%";
+    }
+
+    private void LayoutPreviewBox()
+    {
+      if (picPreview == null || picPreview.Parent == null || currentJob == null) return;
+      Panel box = picPreview.Parent as Panel;
+      if (box == null) return;
+      int availW = Math.Max(50, box.ClientSize.Width - 24);
+      int availH = Math.Max(50, box.ClientSize.Height - 24);
+
+      // 纸张真实宽高（mm），位图就是按这个尺寸渲染的，比例天然一致
+      double paperW = d.layout.paperW > 0 ? d.layout.paperW : 40;
+      double paperH = d.layout.paperH > 0 ? d.layout.paperH : 30;
+
+      // 适应窗口所需的显示倍率（px per mm），叠乘用户缩放
+      double fitPpm = Math.Min(availW / paperW, availH / paperH);
+      if (fitPpm <= 0.01) fitPpm = 0.01;
+      if (previewAutoFit) previewZoom = 1.0;
+
+      // 关键：显示框严格按纸张宽高比，且 <= 可用区域；超出时保持比例并由父容器滚动
+      double ppm = fitPpm * previewZoom;
+      int w = Math.Max(20, (int)Math.Round(paperW * ppm));
+      int h = Math.Max(20, (int)Math.Round(paperH * ppm));
+
+      picPreview.SizeMode = PictureBoxSizeMode.Zoom;   // 整纸等比缩放，永不裁切
+      picPreview.Size = new Size(w, h);
+      int x = 12 + Math.Max(0, (availW - w) / 2);
+      int y = 12 + Math.Max(0, (availH - h) / 2);
+      picPreview.Location = new Point(x, y);
+    }
+
+    private void CollectEditorSilent()
+    {
+      bool prev = updating;
+      updating = false;
+      CollectEditor();
+      updating = prev;
+    }
+
+    private void Zoom(double delta)
+    {
+      previewAutoFit = false;
+      previewZoom = Math.Max(0.3, Math.Min(6.0, previewZoom + delta));
+      LayoutPreviewBox();
+      // 仅更新状态，不重绘位图（避免“字体变了”的错觉）
+      RefreshPreviewNoteOnly();
+      Save();
+    }
+
+    private void ZoomFit()
+    {
+      previewAutoFit = true;
+      LayoutPreviewBox();
+      RefreshPreviewNoteOnly();
+      // zoom 不持久化为用户设置；保持自动适应
+    }
+
+    private void RefreshPreviewNoteOnly()
+    {
+      if (currentJob == null) { RefreshPreview(); return; }
+      string modeName = d.mode == "free" ? "自由填写" : "预设标签";
+      string who = d.mode == "free"
+        ? (d.draft.freeLayout == "diy" ? (d.draft.diyTitle == null || d.draft.diyTitle.Trim().Length == 0 ? "DIY 标签" : d.draft.diyTitle.Trim()) : (d.draft.name == null || d.draft.name.Trim().Length == 0 ? "未命名" : d.draft.name.Trim()))
+        : (d.presetState.title == null || d.presetState.title.Trim().Length == 0 ? "未选择预设" : d.presetState.title.Trim());
+      int pct = (int)Math.Round(previewZoom * 100);
+      lblPreviewNote.Text = who + " · " + modeName + " · " + currentJob.paperW.ToString("0") + "×" + currentJob.paperH.ToString("0") + "mm · " + pct + "%";
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+      base.OnShown(e);
+      BeginInvoke(new Action(delegate
+      {
+        try
+        {
+          if (outerSplit.Width > outerSplit.Panel2MinSize + 240)
+          {
+            outerSplit.Panel1MinSize = 260;
+            outerSplit.Panel2MinSize = 560;
+            // 左栏默认约 290px，右半（中栏+右栏）占其余
+            outerSplit.SplitterDistance = Math.Min(290, outerSplit.Width - outerSplit.Panel2MinSize);
+          }
+          if (rightSplit.Width > rightSplit.Panel2MinSize + 260)
+          {
+            rightSplit.Panel1MinSize = 260;
+            rightSplit.Panel2MinSize = 320;
+            // 右栏（打印预览）默认约 420px，多余宽度留给中间队列区
+            int wantRight = Math.Min(420, rightSplit.Width - rightSplit.Panel1MinSize - rightSplit.SplitterWidth);
+            rightSplit.SplitterDistance = Math.Max(rightSplit.Panel1MinSize, rightSplit.Width - wantRight);
+          }
+          if (previewSplit.Height > 320)
+          {
+            previewSplit.Panel1MinSize = 180;
+            previewSplit.Panel2MinSize = 360;
+            // 预览占上方约 38%，给编辑区留足空间
+            int want = (int)(previewSplit.Height * 0.38);
+            int min = previewSplit.Panel1MinSize;
+            int max = previewSplit.Height - previewSplit.Panel2MinSize;
+            if (want < min) want = min;
+            if (want > max) want = max;
+            previewSplit.SplitterDistance = want;
+          }
+        }
+        catch { }
+      }));
+    }
+
+    private void ShowDotPreview()
+    {
+      CollectEditorSilent();
+      LabelJob job = d.queue.Count > 0 ? Rebuild(d.queue[0]) : null;
+      if (job == null) job = LabelBuilder.BuildCurrent(d);
+      try
+      {
+        Bitmap bmp = GdiEngine.RenderDotPreview(job, d.layout.dotThreshold);
+        using (Form f = new Form())
+        {
+          f.Text = "203dpi 点阵预览 · " + bmp.Width + "×" + bmp.Height +
+            " 点 · 阈值 " + d.layout.dotThreshold.ToString("0") + "%";
+          f.StartPosition = FormStartPosition.CenterParent;
+          f.Size = new Size(720, 620);
+          PictureBox pic = new PictureBox();
+          pic.Dock = DockStyle.Fill; pic.SizeMode = PictureBoxSizeMode.Zoom;
+          pic.Image = bmp; pic.BackColor = Color.White;
+          f.Controls.Add(pic);
+          Button close = new Button { Text = "关闭", Dock = DockStyle.Bottom, Height = 32 };
+          close.Click += delegate { f.Close(); };
+          f.Controls.Add(close);
+          f.ShowDialog(this);
+        }
+        bmp.Dispose();
+      }
+      catch (Exception ex)
+      {
+        MessageBox.Show("生成点阵预览失败：" + ex.Message, "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+      }
+    }
+
+    // ---------------- 队列 ----------------
+
+    private string ItemKey(QueueItem q)
+    {
+      if (q.kind == "free")
+        return "free|" + q.name + "|" + (q.free == null ? "" : Json.Stringify(q.free));
+      return "preset|" + q.name + "|" + (q.values == null ? "" : Json.Stringify(q.values));
+    }
+
+    private void AddQueueItem(QueueItem q)
+    {
+      if (q == null || q.qty < 1) return;
+      string key = ItemKey(q);
+      foreach (QueueItem old in d.queue)
+      {
+        if (ItemKey(old) == key)
+        {
+          old.qty = Math.Max(1, Math.Min(99, old.qty + q.qty));
+          RefreshQueue(); Save();
+          Status("队列里已有相同标签，份数已累加");
+          return;
+        }
+      }
+      d.queue.Add(q);
+      RefreshQueue(); Save();
+      Status("已加入队列：" + q.name + " ×" + q.qty);
+    }
+
+    private QueueItem MakeQueueItem(Preset p, PresetValues v, int qty)
+    {
+      QueueItem q = new QueueItem();
+      q.id = Guid.NewGuid().ToString("N");
+      q.kind = "preset"; q.name = p.name; q.qty = qty;
+      q.preset = p.Clone(); q.values = v.Clone();
+      q.job = LabelBuilder.BuildPreset(d.layout, p, v, d.draft.scale);
+      return q;
+    }
+
+    private void AddCurrentToQueue()
+    {
+      CollectEditor();
+      if (d.mode == "free")
+      {
+        FreeData f = d.draft;
+        bool any = !string.IsNullOrEmpty(f.name) || !string.IsNullOrEmpty(f.note) ||
+                   !string.IsNullOrEmpty(f.model) || !string.IsNullOrEmpty(f.spec) ||
+                   !string.IsNullOrEmpty(f.price) || !string.IsNullOrEmpty(f.date) ||
+                   !string.IsNullOrEmpty(f.diyTitle) || f.diyRows.Count > 0;
+        if (!any) { MessageBox.Show("请先填写至少一项内容", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+        QueueItem q = new QueueItem();
+        q.id = Guid.NewGuid().ToString("N");
+        q.kind = "free";
+        q.qty = Math.Max(1, f.qty);
+        q.free = f.Clone();
+        q.name = f.freeLayout == "diy"
+          ? (string.IsNullOrEmpty(f.diyTitle) ? "DIY 标签" : f.diyTitle)
+          : (string.IsNullOrEmpty(f.name) ? "自由标签" : f.name);
+        q.job = LabelBuilder.BuildFree(d.layout, f);
+        AddQueueItem(q);
+      }
+      else
+      {
+        Preset p = LabelBuilder.FindPreset(d, d.activePresetId);
+        if (p == null) { MessageBox.Show("请先在左侧预设库中选择一个预设。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+        // 使用当前编辑后的值（含日期/保质期）加入队列
+        PresetValues v = d.presetState.Clone();
+        AddQueueItem(MakeQueueItem(p, v, (int)numQty.Value));
+      }
+    }
+
+    private void AddSelectedPresetToQueue()
+    {
+      if (lstPresets.SelectedIndex < 0 || lstPresets.SelectedIndex >= visiblePresets.Count) return;
+      Preset p = visiblePresets[lstPresets.SelectedIndex];
+      if (p.t == "diy")
+      {
+        MessageBox.Show("DIY 空白标签请先在右侧编辑区填写内容（自由填写 → DIY 自定义行），\n再用「+ 加入队列」加入。", "提示",
+          MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return;
+      }
+      // 如果当前正在编辑这个预设，用编辑区的值；否则用默认值
+      if (d.mode == "preset" && d.activePresetId == p.id)
+      {
+        CollectEditor();
+        AddQueueItem(MakeQueueItem(p, d.presetState.Clone(), (int)numQty.Value));
+        return;
+      }
+      AddQueueItem(MakeQueueItem(p, DefaultValuesFor(p), p.qty));
+    }
+
+    private void AddFilteredToQueue()
+    {
+      List<Preset> list = FilteredPresets();
+      if (list.Count == 0) { MessageBox.Show("当前筛选结果为空", "提示"); return; }
+      if (MessageBox.Show("把当前筛选的 " + list.Count + " 个预设全部加入队列？", "确认",
+        MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+      foreach (Preset p in list) AddSelectedPresetByObject(p);
+      Status("已批量加入 " + list.Count + " 项");
+    }
+
+    private void AddSelectedPresetByObject(Preset p)
+    {
+      if (p.t == "diy") return;   // DIY 空白标签不入队
+      AddQueueItem(MakeQueueItem(p, DefaultValuesFor(p), p.qty));
+    }
+
+    private void AddListToQueue()
+    {
+      LabelList l = ActiveList();
+      if (l == null) { MessageBox.Show("请先选择清单", "提示"); return; }
+      int added = 0;
+      foreach (ListItem it in l.items)
+      {
+        if (!it.on) continue;
+        Preset p = LabelBuilder.FindPresetByName(d, it.name);
+        if (p == null || p.t == "diy") continue;
+        AddQueueItem(MakeQueueItem(p, DefaultValuesFor(p), it.qty));
+        added++;
+      }
+      Status("清单「" + l.name + "」已加入 " + added + " 项");
+    }
+
+    private void QueueCellClick(object sender, DataGridViewCellEventArgs e)
+    {
+      if (e.RowIndex < 0 || e.RowIndex >= d.queue.Count) return;
+      string col = dgvQueue.Columns[e.ColumnIndex].Name;
+      QueueItem q = d.queue[e.RowIndex];
+      if (col == "Plus" || col == "Minus")
+      {
+        int next = q.qty + (col == "Plus" ? 1 : -1);
+        q.qty = Math.Max(1, Math.Min(99, next));
+        // 只更新本行份数单元格与合计，不整表重建（整表重建会闪烁）
+        bool prevUpd = updating; updating = true;
+        dgvQueue.Rows[e.RowIndex].Cells["Qty"].Value = q.qty;
+        updating = prevUpd;
+        UpdateQueueTotals(); RefreshPreview(); Save(); return;
+      }
+      if (col == "Del")
+      {
+        d.queue.RemoveAt(e.RowIndex); RefreshQueue(); RefreshPreview(); Save(); return;
+      }
+      if (col == "Name")
+      {
+        LoadQueueItemToEditor(e.RowIndex);
+      }
+    }
+
+    private void LoadQueueItemToEditor(int index)
+    {
+      if (index < 0 || index >= d.queue.Count) return;
+      QueueItem q = d.queue[index];
+      CollectEditor();
+      if (q.kind == "free")
+      {
+        d.mode = "free";
+        if (q.free != null) d.draft = q.free.Clone();
+      }
+      else
+      {
+        d.mode = "preset";
+        Preset p = LabelBuilder.FindPresetByName(d, q.name);
+        if (p != null) d.activePresetId = p.id;
+        if (q.values != null) d.presetState = q.values.Clone();
+        lastPresetId = d.activePresetId;
+      }
+      d.draft.qty = Math.Max(1, Math.Min(99, q.qty));
+      numQty.Value = d.draft.qty;
+      BindEditor(); RefreshPresetList(); RefreshDiyGrid(); RefreshPreview(); Save();
+      Status("已载入队列项：" + q.name);
+    }
+
+    private LabelJob Rebuild(QueueItem q)
+    {
+      return LabelBuilder.RebuildQueueJob(d.layout, q, d.draft.scale);
+    }
+
+    private void PrintAll()
+    {
+      CollectEditorSilent();
+      List<LabelJob> jobs = new List<LabelJob>();
+      foreach (QueueItem q in d.queue)
+      {
+        if (q.qty < 1) continue;
+        LabelJob job = Rebuild(q);
+        if (job == null) continue;
+        for (int i = 0; i < q.qty; i++) jobs.Add(job.Clone());
+      }
+      if (jobs.Count == 0)
+      {
+        MessageBox.Show("打印队列为空。请先把预设加入队列。", "提示");
+        return;
+      }
+      try
+      {
+        PrintService.Print(jobs, d.layout.printerName, d.layout.paperW, d.layout.paperH);
+        HistoryEntry h = new HistoryEntry();
+        h.time = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+        h.name = d.queue.Count == 1 ? d.queue[0].name : (d.queue[0].name + " 等 " + d.queue.Count + " 项");
+        h.qty = jobs.Count;
+        foreach (QueueItem q in d.queue) h.items.Add(q.Clone());
+        d.history.Insert(0, h);
+        while (d.history.Count > 50) d.history.RemoveAt(d.history.Count - 1);
+        RefreshHistory(); Save();
+        Status("已打印 " + jobs.Count + " 张（Windows GDI 矢量文字）");
+      }
+      catch (Exception ex)
+      {
+        MessageBox.Show("打印失败：" + ex.Message, "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        Status("打印失败：" + ex.Message);
+      }
+    }
+
+    private void PrintWithDialog()
+    {
+      CollectEditorSilent();
+      List<LabelJob> jobs = new List<LabelJob>();
+      foreach (QueueItem q in d.queue)
+      {
+        LabelJob job = Rebuild(q);
+        if (job == null) continue;
+        for (int i = 0; i < q.qty; i++) jobs.Add(job.Clone());
+      }
+      if (jobs.Count == 0) { MessageBox.Show("打印队列为空", "提示"); return; }
+      try
+      {
+        if (PrintService.ShowDialog(jobs, d.layout.printerName, d.layout.paperW, d.layout.paperH))
+        {
+          d.layout.printerName = "";
+          BindLayout();
+          Status("已打印 " + jobs.Count + " 张");
+        }
+      }
+      catch (Exception ex) { MessageBox.Show("打印失败：" + ex.Message, "错误"); }
+    }
+
+    private void PrintCalibration()
+    {
+      try
+      {
+        PrintService.Print(new List<LabelJob> { PrintService.CalibrationJob(d.layout) }, d.layout.printerName, d.layout.paperW, d.layout.paperH);
+        Status("已打印校准页");
+      }
+      catch (Exception ex) { MessageBox.Show("打印校准页失败：" + ex.Message, "错误"); }
+    }
+
+    private void ReloadHistory()
+    {
+      if (lstHistory.SelectedIndex < 0 || lstHistory.SelectedIndex >= d.history.Count) return;
+      HistoryEntry h = d.history[lstHistory.SelectedIndex];
+      if (MessageBox.Show("把这次打印的 " + h.items.Count + " 项重新载入队列？", "确认",
+        MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+      List<QueueItem> copy = new List<QueueItem>();
+      foreach (QueueItem q in h.items)
+      {
+        QueueItem n = q.Clone();
+        n.id = Guid.NewGuid().ToString("N");
+        copy.Add(n);
+      }
+      d.queue = copy;
+      RefreshQueue(); Save();
+      Status("已重新载入历史队列");
+    }
+
+    // ---------------- 预设 / 清单管理 ----------------
+
+    private void NewPreset()
+    {
+      if (!EnsureUnlocked()) return;
+      Preset p = PresetEditForm.Ask(this, null);
+      if (p == null) return;
+      if (LabelBuilder.FindPresetByName(d, p.name) != null)
+      { MessageBox.Show("已有同名预设", "提示"); return; }
+      if (string.IsNullOrEmpty(p.id)) p.id = "p" + Guid.NewGuid().ToString("N").Substring(0, 10);
+      d.presets.Add(p);
+      d.activePresetId = p.id;
+      lastPresetId = "";
+      RefreshPresetList(); BindEditor(); RefreshPreview(); Save();
+    }
+
+    private void EditPreset()
+    {
+      if (!EnsureUnlocked()) return;
+      Preset p = LabelBuilder.FindPreset(d, d.activePresetId);
+      if (p == null) { MessageBox.Show("请先选择预设", "提示"); return; }
+      Preset edited = PresetEditForm.Ask(this, p);
+      if (edited == null) return;
+      if (edited.name != p.name && LabelBuilder.FindPresetByName(d, edited.name) != null)
+      { MessageBox.Show("已有同名预设", "提示"); return; }
+      if (edited.name != p.name)
+        foreach (QueueItem q in d.queue)
+          if (q.kind == "preset" && q.name == p.name) q.name = edited.name;
+      p.name = edited.name; p.t = edited.t; p.storage = edited.storage;
+      p.group = edited.group; p.by = edited.by;
+      p.shelf = edited.shelf; p.unit = edited.unit; p.qty = edited.qty;
+      lastPresetId = "";
+      RefreshPresetList(); BindEditor(); RefreshPreview(); Save();
+    }
+
+    private void DeletePreset()
+    {
+      if (!EnsureUnlocked()) return;
+      Preset p = LabelBuilder.FindPreset(d, d.activePresetId);
+      if (p == null) return;
+      if (MessageBox.Show("删除预设「" + p.name + "」？\n该操作不可恢复，队列中相关标签也会移除。", "确认删除", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+      d.presets.Remove(p);
+      List<QueueItem> keep = new List<QueueItem>();
+      foreach (QueueItem q in d.queue) if (q.name != p.name) keep.Add(q);
+      d.queue = keep;
+      d.activePresetId = d.presets.Count > 0 ? d.presets[0].id : "";
+      lastPresetId = "";
+      RefreshPresetList(); RefreshQueue(); BindEditor(); RefreshPreview(); Save();
+    }
+
+    // 分组管理：重命名 / 删除分组（作用于所有带该分组的预设），解锁后可用
+    private void ManageGroups()
+    {
+      if (!EnsureUnlocked()) return;
+      List<string> groups = new List<string>();
+      foreach (Preset p in d.presets)
+        if (!string.IsNullOrEmpty(p.group) && groups.IndexOf(p.group) < 0) groups.Add(p.group);
+      groups.Sort(string.CompareOrdinal);
+      if (groups.Count == 0)
+      {
+        MessageBox.Show(this, "预设库还没有任何分组。\n在「新增 / 编辑标签」的分组框里填写文字即可创建分组。",
+          "分组管理", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return;
+      }
+      bool changed = GroupManageForm.Ask(this, groups, delegate(string oldName, string newName)
+      {
+        foreach (Preset p in d.presets)
+          if (p.group == oldName) p.group = newName;
+      });
+      if (changed)
+      {
+        BindGroupFilter();
+        RefreshPresetList(); Save();
+        Status("分组已更新");
+      }
+    }
+
+    // 字段顺序：生产/开封两组独立排序，保存在本机数据，打印引擎按序渲染
+    private void ShowFieldOrder()
+    {
+      using (FieldOrderForm f = new FieldOrderForm(d.fieldOrderProd, d.fieldOrderOpen))
+      {
+        if (f.ShowDialog(this) != DialogResult.OK) return;
+        d.fieldOrderProd = f.OrderProd;
+        d.fieldOrderOpen = f.OrderOpen;
+        LabelBuilder.FieldOrderProd = d.fieldOrderProd;
+        LabelBuilder.FieldOrderOpen = d.fieldOrderOpen;
+        RefreshPreview(); Save();
+        Status("字段顺序已更新");
+      }
+    }
+
+    private void ImportPresets()
+    {
+      OpenFileDialog ofd = new OpenFileDialog();
+      ofd.Filter = "JSON 文件|*.json|所有文件|*.*";
+      if (ofd.ShowDialog(this) != DialogResult.OK) return;
+      try
+      {
+        List<Preset> list = DataStore.ImportPresets(ofd.FileName);
+        if (MessageBox.Show("导入 " + list.Count + " 个预设，替换当前预设库？清单和队列会保留。", "确认",
+          MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+        d.presets = list;
+        d.activePresetId = list.Count > 0 ? list[0].id : "";
+        lastPresetId = "";
+        RefreshPresetList(); BindEditor(); RefreshPreview(); Save();
+        Status("已导入 " + list.Count + " 个预设");
+      }
+      catch (Exception ex) { MessageBox.Show("导入失败：" + ex.Message, "错误"); }
+    }
+
+    private void RestoreBuiltin()
+    {
+      if (!EnsureUnlocked()) return;
+      if (MessageBox.Show("恢复内置 42 个预设？自定义或导入的预设会被移除，清单库恢复为「日常清单」。\n该操作不可恢复。",
+        "确认恢复", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+      d.presets = AppData.BuiltinPresets();
+      d.lists = AppData.DefaultListLibrary();
+      d.activeListId = "list_daily";
+      d.activePresetId = d.presets.Count > 0 ? d.presets[0].id : "";
+      lastPresetId = "";
+      List<QueueItem> keep = new List<QueueItem>();
+      foreach (QueueItem q in d.queue)
+        if (LabelBuilder.FindPresetByName(d, q.name) != null) keep.Add(q);
+      d.queue = keep;
+      BindAll(); RefreshPreview(); Save();
+    }
+
+    private void NewList()
+    {
+      if (!EnsureUnlocked()) return;
+      LabelList l = ListEditForm.Ask(this, null, d.presets);
+      if (l == null) return;
+      d.lists.Add(l);
+      d.activeListId = l.id;
+      RefreshLists(); RefreshListItems(); Save();
+    }
+
+    private void EditList()
+    {
+      if (!EnsureUnlocked()) return;
+      LabelList l = ActiveList();
+      if (l == null) return;
+      LabelList edited = ListEditForm.Ask(this, l, d.presets);
+      if (edited == null) return;
+      int idx = -1;
+      for (int i = 0; i < d.lists.Count; i++) if (d.lists[i].id == l.id) idx = i;
+      if (idx >= 0) d.lists[idx] = edited;
+      RefreshLists(); RefreshListItems(); Save();
+    }
+
+    private void DeleteList()
+    {
+      if (!EnsureUnlocked()) return;
+      LabelList l = ActiveList();
+      if (l == null) return;
+      if (MessageBox.Show("删除清单「" + l.name + "」？\n该操作不可恢复。", "确认删除", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+      d.lists.Remove(l);
+      d.activeListId = d.lists.Count > 0 ? d.lists[0].id : "";
+      RefreshLists(); RefreshListItems(); Save();
+    }
+
+    // ---------------- 数据 ----------------
+
+    private void Save()
+    {
+      try { DataStore.Save(d); statusPath.Text = "数据：" + DataStore.DataPath; }
+      catch (Exception ex) { Status("保存失败：" + ex.Message); }
+    }
+
+    private void Status(string s) { statusText.Text = s; }
+
+    private void ExportData()
+    {
+      SaveFileDialog sfd = new SaveFileDialog();
+      sfd.Filter = "JSON 备份|*.json";
+      sfd.FileName = "XingYeJiLabel-backup-" + DateTime.Now.ToString("yyyyMMdd") + ".json";
+      if (sfd.ShowDialog(this) != DialogResult.OK) return;
+      try { File.WriteAllText(sfd.FileName, DataStore.Export(d)); Status("备份已导出：" + sfd.FileName); }
+      catch (Exception ex) { MessageBox.Show("导出失败：" + ex.Message, "错误"); }
+    }
+
+    private void ImportData()
+    {
+      OpenFileDialog ofd = new OpenFileDialog();
+      ofd.Filter = "JSON 备份|*.json";
+      if (ofd.ShowDialog(this) != DialogResult.OK) return;
+      try
+      {
+        AppData loaded = FromBackup(ofd.FileName);
+        if (MessageBox.Show("从备份恢复会覆盖当前预设、清单、排版和队列，确定吗？", "确认",
+          MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+        d = loaded;
+        lastPresetId = "";
+        BindAll(); RefreshPreview(); Save();
+        Status("已从备份恢复：" + ofd.FileName);
+      }
+      catch (Exception ex) { MessageBox.Show("恢复失败：" + ex.Message, "错误"); }
+    }
+
+    private static AppData FromBackup(string file)
+    {
+      // 备份格式与本程序数据文件一致；用 DataStore 的解析逻辑读取临时路径
+      string text = File.ReadAllText(file);
+      object raw = Json.Parse(text);
+      // 直接复用 DataStore 的解析与兼容迁移逻辑
+      System.Reflection.MethodInfo mi = typeof(DataStore).GetMethod("FromObject",
+        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+      AppData d = (AppData)mi.Invoke(null, new object[] { raw });
+      System.Reflection.MethodInfo ni = typeof(DataStore).GetMethod("Normalize",
+        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+      ni.Invoke(null, new object[] { d });
+      return d;
+    }
+
+    private void OpenDataFolder()
+    {
+      try
+      {
+        string path = DataStore.DataPath;
+        string dir = Path.GetDirectoryName(path);
+        if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+        System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + path + "\"");
+      }
+      catch (Exception ex) { MessageBox.Show("打开失败：" + ex.Message, "错误"); }
+    }
+
+
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+      base.OnKeyDown(e);
+      if (e.Control && (e.KeyCode == Keys.P || e.KeyCode == Keys.Enter))
+      { e.Handled = true; PrintAll(); }
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+      try { CollectEditorSilent(); Save(); }
+      catch { }
+      base.OnFormClosing(e);
+    }
+  }
+
+  // ---------------- 小弹窗 ----------------
+
+  internal class PresetEditForm : Form
+  {
+    private TextBox name, group, dateField;
+    private ComboBox type, unitCmb, storage;
+    private NumericUpDown shelf, qty;
+    private Label autoExpiry;
+    private TextBox by;
+    private Label dateLbl, autoLbl, origLbl, origHint;
+    private Label nameLbl, groupLbl, shelfLbl, byLbl, storageLbl, qtyLbl;
+    private Control shelfRowCtl;
+    private int dateRow, autoRow, origRow;
+    // DIY 真自由条目编辑器
+    private DataGridView diyGrid;
+    private CheckBox chkDiyCenter, chkDiyVert, chkDiyBold;
+    private NumericUpDown numDiyMm;
+    private Control diyEditorCtl;
+    public Preset Value { get { return result; } }
+    private Preset result;
+
+    public static Preset Ask(IWin32Window owner, Preset p)
+    {
+      using (PresetEditForm f = new PresetEditForm(p))
+      {
+        if (f.ShowDialog(owner) != DialogResult.OK) return null;
+        return f.Value;
+      }
+    }
+
+    private PresetEditForm(Preset p)
+    {
+      Text = p == null ? "新增标签" : "编辑标签";
+      StartPosition = FormStartPosition.CenterParent;
+      FormBorderStyle = FormBorderStyle.FixedDialog;
+      MaximizeBox = false; MinimizeBox = false;
+      AutoScaleMode = AutoScaleMode.Font;
+      Font = new Font("Microsoft YaHei UI", 9F);
+      ClientSize = new Size(520, 640);
+      MinimumSize = new Size(500, 560);
+
+      TableLayoutPanel t = new TableLayoutPanel();
+      t.Dock = DockStyle.Top;
+      t.AutoSize = true;
+      t.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+      t.ColumnCount = 2;
+      t.Padding = new Padding(14, 14, 14, 8);
+      t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 108));
+      t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+      name = new TextBox { Dock = DockStyle.Fill };
+      group = new TextBox { Dock = DockStyle.Fill };
+      // 储存方式：可编辑下拉，预置常用选项；直接清空输入框 = 留空（标签上不打印该字段），不设「留空」选项
+      storage = new WheelCombo { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDown };
+      storage.Items.AddRange(new object[] { "常温", "冷藏", "冷冻", "阴凉干燥" });
+      by = new TextBox { Dock = DockStyle.Fill };
+      type = new WheelCombo { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
+      type.Items.AddRange(new object[] { "生产标签", "开封标签", "DIY 空白标签（自由填写）" });
+      unitCmb = new WheelCombo { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, Width = 76 };
+      unitCmb.Items.AddRange(new object[] { "天", "月", "年" });
+      shelf = new WheelNumeric { Dock = DockStyle.Fill, Minimum = 1, Maximum = 3650 };
+      qty = new WheelNumeric { Dock = DockStyle.Fill, Minimum = 1, Maximum = 99 };
+
+      // 保质期行：数字 + 单位并排（嵌套 TableLayoutPanel 保证与其他行同高、垂直居中对齐；
+      // 此前用 FlowLayoutPanel 且 unitCmb 带 Dock=Fill，行高被撑爆导致标签与表单错位）
+      TableLayoutPanel shelfRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0) };
+      shelfRow.ColumnCount = 2;
+      shelfRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 104));
+      shelfRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+      shelfRow.RowCount = 1;
+      shelfRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+      shelf.Margin = new Padding(0, 2, 6, 2);
+      shelf.Dock = DockStyle.Fill;
+      unitCmb.Margin = new Padding(0, 2, 0, 0);
+      unitCmb.Dock = DockStyle.Fill;
+      shelfRow.Controls.Add(shelf, 0, 0);
+      shelfRow.Controls.Add(unitCmb, 1, 0);
+
+      name.Text = p == null ? "" : p.name;
+      group.Text = p == null ? "" : p.group;
+      storage.Text = p == null ? "冷冻" : p.storage;
+      type.SelectedIndex = p == null ? 0 : (p.t == "open" ? 1 : (p.t == "diy" ? 2 : 0));
+      shelf.Value = p == null ? 7 : Math.Max(1, Math.Min(3650, p.shelf));
+      unitCmb.SelectedIndex = DateUtil.NormUnit(p == null ? "day" : p.unit) == "month" ? 1 :
+        (DateUtil.NormUnit(p == null ? "day" : p.unit) == "year" ? 2 : 0);
+      qty.Value = p == null ? 1 : Math.Max(1, Math.Min(99, p.qty));
+
+      // ---- 完整字段信息：日期默认今天，到期自动计算，让“标签上能看到的所有字段”都可见 ----
+      string today = DateUtil.Today();
+      dateField = new TextBox { Dock = DockStyle.Fill, Text = today };
+      autoExpiry = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.DimGray };
+      origHint = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.DimGray, Text = "可留空，打印后手写原材料上的信息（字段始终显示）" };
+      RecalcAutoExpiry();
+      shelf.ValueChanged += delegate { RecalcAutoExpiry(); };
+      unitCmb.SelectedIndexChanged += delegate { RecalcAutoExpiry(); };
+      dateField.TextChanged += delegate { RecalcAutoExpiry(); };
+
+      // ---- 扁平单表布局：所有行共用同一标签列（96px），字段天然对齐；类型放第一项 ----
+      int r = 0;
+      AddRow(t, r++, "类型", type);
+      nameLbl = AddRow(t, r++, "品名", name);
+      groupLbl = AddRow(t, r++, "分组", group);
+      dateRow = r; dateLbl = AddRow(t, r++, "生产日期", dateField);
+      autoRow = r; autoLbl = AddRow(t, r++, "到期日期（自动）", autoExpiry);
+      origRow = r; origLbl = AddRow(t, r++, "原始生产日期", origHint);
+      shelfLbl = AddRow(t, r++, "保质期", shelfRow);
+      shelfRowCtl = shelfRow;
+      byLbl = AddRow(t, r++, "填写人", by);
+      storageLbl = AddRow(t, r++, "储存方式", storage);
+      qtyLbl = AddRow(t, r++, "默认份数", qty);
+      t.RowCount = r;
+      for (int i = 0; i < r; i++) t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+      // DIY 真自由条目编辑器：字段名/值/行尾文字都可改，可增删与排序；样式全局设置
+      TableLayoutPanel diyEditor = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0), ColumnCount = 1 };
+      Label diyTip = new Label { Dock = DockStyle.Top, Height = 18, ForeColor = Color.DimGray, AutoEllipsis = true,
+        Text = "字段名 / 值 / 行尾文字都可改；值留空 = 整行自由文字（无冒号）；↑↓ 排序，× 删除" };
+      diyGrid = new DataGridView();
+      diyGrid.Dock = DockStyle.Top;
+      diyGrid.Height = 132;
+      diyGrid.BackgroundColor = Color.White;
+      diyGrid.BorderStyle = BorderStyle.FixedSingle;
+      diyGrid.AllowUserToAddRows = false;
+      diyGrid.AllowUserToResizeRows = false;
+      diyGrid.RowHeadersVisible = false;
+      // 显示表头与按钮文字，让「↑↓ 排序、× 删除」一眼可见（此前按钮列无文字，被当成空白格子）
+      diyGrid.ColumnHeadersVisible = true;
+      diyGrid.RowTemplate.Height = 26;
+      diyGrid.SelectionMode = DataGridViewSelectionMode.CellSelect;
+      diyGrid.Columns.Add("lb", "字段名");
+      diyGrid.Columns[0].Width = 96;
+      diyGrid.Columns.Add("vl", "值（留空=整行文字）");
+      diyGrid.Columns[1].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+      diyGrid.Columns.Add("tl", "行尾");
+      diyGrid.Columns[2].Width = 64;
+      DataGridViewButtonColumn cUp = new DataGridViewButtonColumn { Width = 34, FlatStyle = FlatStyle.Popup };
+      DataGridViewButtonColumn cDown = new DataGridViewButtonColumn { Width = 34, FlatStyle = FlatStyle.Popup };
+      DataGridViewButtonColumn cDel = new DataGridViewButtonColumn { Width = 34, FlatStyle = FlatStyle.Popup };
+      diyGrid.Columns.Add(cUp); diyGrid.Columns.Add(cDown); diyGrid.Columns.Add(cDel);
+      cUp.Name = "up"; cUp.HeaderText = "↑"; cUp.Text = "↑"; cUp.UseColumnTextForButtonValue = true;
+      cDown.Name = "down"; cDown.HeaderText = "↓"; cDown.Text = "↓"; cDown.UseColumnTextForButtonValue = true;
+      cDel.Name = "del"; cDel.HeaderText = "×"; cDel.Text = "×"; cDel.UseColumnTextForButtonValue = true;
+      diyGrid.CellClick += delegate(object s, DataGridViewCellEventArgs e)
+      {
+        if (e.RowIndex < 0) return;
+        if (e.ColumnIndex == 3 && e.RowIndex > 0) SwapDiyRows(e.RowIndex, e.RowIndex - 1);
+        else if (e.ColumnIndex == 4 && e.RowIndex < diyGrid.Rows.Count - 1) SwapDiyRows(e.RowIndex, e.RowIndex + 1);
+        else if (e.ColumnIndex == 5) { diyGrid.Rows.RemoveAt(e.RowIndex); UpdateDiyGridHeight(); }
+      };
+      Button btnAddItem = new Button { Text = "+ 添加条目", Width = 96, Height = 26 };
+      btnAddItem.Click += delegate
+      {
+        diyGrid.Rows.Add("", "", "");
+        UpdateDiyGridHeight();
+        diyGrid.CurrentCell = diyGrid.Rows[diyGrid.Rows.Count - 1].Cells[0];
+      };
+      FlowLayoutPanel diyOpts = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0), Padding = new Padding(0, 4, 0, 0) };
+      chkDiyCenter = new CheckBox { Text = "水平居中", AutoSize = true };
+      chkDiyVert = new CheckBox { Text = "垂直显示", AutoSize = true };
+      chkDiyBold = new CheckBox { Text = "加粗", AutoSize = true };
+      numDiyMm = new WheelNumeric { Minimum = 0, Maximum = 20, DecimalPlaces = 1, Value = 0, Width = 56 };
+      Label mmTip = new Label { Text = "字号mm（0=跟随排版）", AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(8, 8, 4, 0) };
+      diyOpts.Controls.Add(chkDiyCenter);
+      diyOpts.Controls.Add(chkDiyVert);
+      diyOpts.Controls.Add(chkDiyBold);
+      diyOpts.Controls.Add(mmTip);
+      diyOpts.Controls.Add(numDiyMm);
+      diyEditor.Controls.Add(diyTip);
+      diyEditor.Controls.Add(diyGrid);
+      diyEditor.Controls.Add(btnAddItem);
+      diyEditor.Controls.Add(diyOpts);
+      diyEditor.RowCount = 4;
+      diyEditor.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+      diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+      diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+      diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+      diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+      diyEditorCtl = diyEditor;
+
+      // 回填（编辑已有 DIY 预设）
+      if (p != null && p.diyItems != null)
+        foreach (DiyRow dr in p.diyItems)
+          diyGrid.Rows.Add(dr.label == null ? "" : dr.label, dr.value == null ? "" : dr.value, dr.right == null ? "" : dr.right);
+      UpdateDiyGridHeight();
+      chkDiyCenter.Checked = p != null && p.diyCenter;
+      chkDiyVert.Checked = p != null && p.diyVert;
+      chkDiyBold.Checked = p != null && p.diyBold;
+      numDiyMm.Value = p != null ? (decimal)p.diyMm : 0;
+
+      t.Controls.Add(diyEditor, 1, r);
+      t.RowCount = r + 1;
+      t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+      type.SelectedIndexChanged += delegate { ApplyTypeRows(); };
+      ApplyTypeRows();
+
+      FlowLayoutPanel bar = new FlowLayoutPanel();
+      bar.Dock = DockStyle.Bottom;
+      bar.AutoSize = true;
+      bar.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+      bar.FlowDirection = FlowDirection.RightToLeft;
+      bar.Padding = new Padding(10, 8, 10, 10);
+      Button cancel = new Button { Text = "取消", DialogResult = DialogResult.Cancel, Width = 90, Height = 30 };
+      Button ok = new Button { Text = "保存", Width = 90, Height = 30, Margin = new Padding(8, 0, 0, 0) };
+      ok.Click += delegate
+      {
+        if (type.SelectedIndex != 2 && name.Text.Trim().Length == 0)
+        {
+          MessageBox.Show("请填写品名", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+          this.DialogResult = DialogResult.None;
+          name.Focus();
+          return;
+        }
+        result = new Preset();
+        if (p != null) result.id = p.id;
+        result.name = type.SelectedIndex == 2 && name.Text.Trim().Length == 0
+          ? "DIY 空白标签" : name.Text.Trim();
+        result.t = type.SelectedIndex == 1 ? "open" : (type.SelectedIndex == 2 ? "diy" : "prod");
+        result.group = group.Text.Trim();
+        result.storage = storage.Text.Trim();
+        result.by = by.Text.Trim();
+        result.shelf = (int)shelf.Value;
+        result.unit = unitCmb.SelectedIndex == 1 ? "month" : (unitCmb.SelectedIndex == 2 ? "year" : "day");
+        result.qty = (int)qty.Value;
+        if (result.t == "diy")
+        {
+          // DIY 真自由：条目=字段名/值/行尾文字；值留空 = 整行自由文字
+          result.diyItems = new List<DiyRow>();
+          foreach (DataGridViewRow row in diyGrid.Rows)
+          {
+            if (row.IsNewRow) continue;
+            string lb = Convert.ToString(row.Cells[0].Value == null ? "" : row.Cells[0].Value).Trim();
+            string vl = Convert.ToString(row.Cells[1].Value == null ? "" : row.Cells[1].Value).Trim();
+            string tl = Convert.ToString(row.Cells[2].Value == null ? "" : row.Cells[2].Value).Trim();
+            if (lb.Length == 0 && vl.Length == 0 && tl.Length == 0) continue;
+            DiyRow dr = new DiyRow { label = lb, value = vl, right = tl, kind = "row" };
+            result.diyItems.Add(dr);
+          }
+          result.diyCenter = chkDiyCenter.Checked;
+          result.diyVert = chkDiyVert.Checked;
+          result.diyBold = chkDiyBold.Checked;
+          result.diyMm = (double)numDiyMm.Value;
+        }
+        this.DialogResult = DialogResult.OK;
+        this.Close();
+      };
+      bar.Controls.Add(cancel);
+      bar.Controls.Add(ok);
+
+      Panel body = new Panel();
+      body.Dock = DockStyle.Fill;
+      body.AutoScroll = true;
+      body.Controls.Add(t);
+
+      Controls.Add(body);
+      Controls.Add(bar);
+      AcceptButton = ok;
+      CancelButton = cancel;
+
+      this.Load += delegate
+      {
+        int preferred = t.PreferredSize.Height + bar.PreferredSize.Height + 48;
+        int maxH = (Screen.FromControl(this).WorkingArea.Height * 85) / 100;
+        if (preferred < 420) preferred = 420;
+        if (preferred > maxH) preferred = maxH;
+        this.ClientSize = new Size(this.ClientSize.Width, preferred);
+      };
+    }
+
+    private void RecalcAutoExpiry()
+    {
+      int n = (int)shelf.Value;
+      string u = unitCmb.SelectedIndex == 1 ? "month" : (unitCmb.SelectedIndex == 2 ? "year" : "day");
+      string unitLabel = u == "month" ? " 个月" : (u == "year" ? " 年" : " 天");
+      bool open = type != null && type.SelectedIndex == 1;
+      autoExpiry.Text = DateUtil.AddSpan(dateField.Text.Trim(), n, u) +
+        (open ? "" : "（" + n + unitLabel + "）");
+    }
+
+    // 类型切换：显示/隐藏对应行（TLP AutoSize 行的两个单元格控件都隐藏时行高塌缩为 0）
+    private void ApplyTypeRows()
+    {
+      bool prod = type.SelectedIndex == 0;
+      bool open = type.SelectedIndex == 1;
+      bool diy = type.SelectedIndex == 2;
+      nameLbl.Text = diy ? "名称" : "品名";
+      dateLbl.Text = open ? "开封日期" : "生产日期";
+      autoLbl.Text = open ? "开封到期（自动）" : "到期日期（自动）";
+      origLbl.Text = open ? "原始生产日期 / 原始保质期" : "原始生产日期";
+      ShowRow(dateLbl, dateField, prod || open);
+      ShowRow(autoLbl, autoExpiry, prod || open);
+      ShowRow(origLbl, origHint, open);
+      // DIY 真自由（参考网页版「自由填写」）：只留 类型/名称 + 条目编辑器，
+      // 分组/保质期/填写人/储存方式/默认份数等生产字段全部隐藏
+      ShowRow(groupLbl, group, !diy);
+      ShowRow(shelfLbl, shelfRowCtl, !diy);
+      ShowRow(byLbl, by, !diy);
+      ShowRow(storageLbl, storage, !diy);
+      ShowRow(qtyLbl, qty, !diy);
+      diyEditorCtl.Visible = diy;
+      if (diy && diyGrid.Rows.Count == 0) { diyGrid.Rows.Add("", "", ""); UpdateDiyGridHeight(); }
+      RecalcAutoExpiry();
+    }
+
+    // 条目网格高度随条目数自适应（此前固定 132px，1 条时下方大片留白、多行时被裁切）
+    private void UpdateDiyGridHeight()
+    {
+      int rows = Math.Max(diyGrid.Rows.Count, 1);
+      int h = diyGrid.ColumnHeadersHeight + rows * diyGrid.RowTemplate.Height + 2;
+      if (h < 64) h = 64;
+      if (h > 260) h = 260;
+      diyGrid.Height = h;
+    }
+
+    private void SwapDiyRows(int i, int j)
+    {
+      if (i < 0 || j < 0 || i >= diyGrid.Rows.Count || j >= diyGrid.Rows.Count) return;
+      for (int c = 0; c < 3; c++)
+      {
+        object tmp = diyGrid.Rows[i].Cells[c].Value;
+        diyGrid.Rows[i].Cells[c].Value = diyGrid.Rows[j].Cells[c].Value;
+        diyGrid.Rows[j].Cells[c].Value = tmp;
+      }
+      diyGrid.CurrentCell = diyGrid.Rows[j].Cells[0];
+    }
+
+    private static void ShowRow(Control lbl, Control ctl, bool visible)
+    {
+      lbl.Visible = visible;
+      ctl.Visible = visible;
+    }
+
+    // ---------------- 分组管理 ----------------
+
+
+    private static Label AddRow(TableLayoutPanel t, int row, string label, Control c)
+    {
+      Label l = new Label { Text = label, TextAlign = ContentAlignment.MiddleLeft, Dock = DockStyle.Fill, AutoEllipsis = true, Padding = new Padding(0, 6, 0, 0) };
+      t.Controls.Add(l, 0, row);
+      c.Margin = new Padding(2, 4, 2, 4);
+      c.Dock = DockStyle.Fill;
+      t.Controls.Add(c, 1, row);
+      return l;
+    }
+  }
+
+  // 分组管理对话框：列表选中分组 → 重命名 / 删除，作用于该组全部预设
+  // 字段顺序对话框：生产/开封两组字段各自上移/下移排序
+  internal class FieldOrderForm : Form
+  {
+    private ListBox lstProd, lstOpen;
+    public string OrderProd { get { return KeysOf(lstProd); } }
+    public string OrderOpen { get { return KeysOf(lstOpen); } }
+    // 键表与名称表直接取自打印引擎，避免两处重复维护
+    private static string[] Keys(bool open) { return LabelBuilder.OrderKeys(open); }
+    private static string[] Names(bool open) { return LabelBuilder.OrderNames(open); }
+
+    public FieldOrderForm(string cfgProd, string cfgOpen)
+    {
+      Text = "字段顺序";
+      StartPosition = FormStartPosition.CenterParent;
+      FormBorderStyle = FormBorderStyle.FixedDialog;
+      MaximizeBox = false; MinimizeBox = false;
+      AutoScaleMode = AutoScaleMode.Font;
+      Font = new Font("Microsoft YaHei UI", 9F);
+      ClientSize = new Size(560, 320);
+
+      Label tip = new Label { Dock = DockStyle.Top, Height = 26, ForeColor = Color.DimGray,
+        Text = "选中字段后用 ↑ / ↓ 调整打印顺序；标签行按此顺序从上到下输出。" };
+
+      TableLayoutPanel t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Padding = new Padding(10) };
+      t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+      t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+
+      lstProd = BuildList(InitialKeys(cfgProd, Keys(false)), false);
+      lstOpen = BuildList(InitialKeys(cfgOpen, Keys(true)), true);
+      GroupBox g1 = WrapGroup("生产标签", lstProd, false);
+      GroupBox g2 = WrapGroup("开封标签", lstOpen, true);
+      t.Controls.Add(g1, 0, 0);
+      t.Controls.Add(g2, 1, 0);
+
+      FlowLayoutPanel bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(10, 6, 10, 10) };
+      Button cancel = new Button { Text = "取消", DialogResult = DialogResult.Cancel, Width = 90, Height = 30 };
+      Button ok = new Button { Text = "保存", Width = 90, Height = 30, Margin = new Padding(8, 0, 0, 0) };
+      ok.Click += delegate { DialogResult = DialogResult.OK; };
+      bar.Controls.Add(cancel);
+      bar.Controls.Add(ok);
+      CancelButton = cancel;
+      AcceptButton = ok;
+
+      Controls.Add(t);
+      Controls.Add(tip);
+      Controls.Add(bar);
+    }
+
+    private ListBox BuildList(string[] keys, bool open)
+    {
+      ListBox lb = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, ItemHeight = 20 };
+      string[] names = Names(open);
+      foreach (string k in keys)
+      {
+        int idx = Array.IndexOf(Keys(open), k);
+        lb.Items.Add(new OrderItem(k, idx >= 0 ? names[idx] : k));
+      }
+      return lb;
+    }
+
+    private static string[] InitialKeys(string cfg, string[] defKeys)
+    {
+      List<string> keys = new List<string>(defKeys);
+      if (!string.IsNullOrEmpty(cfg))
+      {
+        List<string> outK = new List<string>();
+        foreach (string raw in cfg.Split(','))
+        {
+          string k = raw == null ? "" : raw.Trim();
+          if (Array.IndexOf(defKeys, k) >= 0 && outK.IndexOf(k) < 0) outK.Add(k);
+        }
+        foreach (string k in keys) if (outK.IndexOf(k) < 0) outK.Add(k);
+        return outK.ToArray();
+      }
+      return keys.ToArray();
+    }
+
+    private GroupBox WrapGroup(string title, ListBox lb, bool open)
+    {
+      GroupBox g = new GroupBox { Text = title, Dock = DockStyle.Fill, Padding = new Padding(8) };
+      TableLayoutPanel t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3 };
+      t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+      t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 56));
+      t.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+      t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+      t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+      lb.Margin = new Padding(0, 0, 6, 0);
+      t.Controls.Add(lb, 0, 0);
+      t.SetRowSpan(lb, 3);
+      Button up = new Button { Text = "↑", Width = 48, Height = 26, Margin = new Padding(0, 2, 0, 2) };
+      Button down = new Button { Text = "↓", Width = 48, Height = 26, Margin = new Padding(0, 2, 0, 2) };
+      Button reset = new Button { Text = "默认", Width = 48, Height = 26, Margin = new Padding(0, 2, 0, 2) };
+      up.Click += delegate { MoveItem(lb, -1); };
+      down.Click += delegate { MoveItem(lb, 1); };
+      reset.Click += delegate { ResetList(lb, open); };
+      t.Controls.Add(up, 1, 1);
+      t.Controls.Add(down, 1, 2);
+      t.Controls.Add(reset, 1, 0);
+      g.Controls.Add(t);
+      return g;
+    }
+
+    private void MoveItem(ListBox lb, int delta)
+    {
+      int i = lb.SelectedIndex;
+      if (i < 0) return;
+      int j = i + delta;
+      if (j < 0 || j >= lb.Items.Count) return;
+      object item = lb.Items[i];
+      lb.Items.RemoveAt(i);
+      lb.Items.Insert(j, item);
+      lb.SelectedIndex = j;
+    }
+
+    private void ResetList(ListBox lb, bool open)
+    {
+      string[] defKeys = Keys(open);
+      string[] names = Names(open);
+      lb.Items.Clear();
+      foreach (string k in defKeys)
+        lb.Items.Add(new OrderItem(k, names[Array.IndexOf(defKeys, k)]));
+    }
+
+    private static string KeysOf(ListBox lb)
+    {
+      List<string> keys = new List<string>();
+      foreach (object it in lb.Items)
+      {
+        OrderItem o = it as OrderItem;
+        if (o != null) keys.Add(o.key);
+      }
+      return string.Join(",", keys.ToArray());
+    }
+
+    private class OrderItem
+    {
+      public readonly string key, name;
+      public OrderItem(string key, string name) { this.key = key; this.name = name; }
+      public override string ToString() { return name; }
+    }
+  }
+
+  internal class GroupManageForm : Form
+  {
+    private ListBox lst;
+    private List<string> groups;
+    private Action<string, string> apply;
+    public static bool Ask(IWin32Window owner, List<string> groups, Action<string, string> apply)
+    {
+      bool changed = false;
+      using (GroupManageForm f = new GroupManageForm(groups, apply, delegate { changed = true; }))
+      {
+        f.ShowDialog(owner);
+      }
+      return changed;
+    }
+
+    private GroupManageForm(List<string> groupNames, Action<string, string> applyFn, Action markChanged)
+    {
+      groups = groupNames; apply = applyFn;
+      Text = "分组管理";
+      StartPosition = FormStartPosition.CenterParent;
+      FormBorderStyle = FormBorderStyle.FixedDialog;
+      MaximizeBox = false; MinimizeBox = false;
+      Font = new Font("Microsoft YaHei UI", 9F);
+      ClientSize = new Size(360, 320);
+
+      Label hint = new Label
+      {
+        Text = "重命名会同步修改该组全部预设；删除会把该组预设移到「未分组」。",
+        ForeColor = Color.DimGray,
+        Dock = DockStyle.Top,
+        Height = 40,
+        Padding = new Padding(10, 8, 10, 0)
+      };
+
+      lst = new ListBox();
+      lst.Dock = DockStyle.Fill;
+      lst.IntegralHeight = false;
+      foreach (string g in groups) lst.Items.Add(g);
+
+      FlowLayoutPanel bar = new FlowLayoutPanel();
+      bar.Dock = DockStyle.Bottom;
+      bar.FlowDirection = FlowDirection.LeftToRight;
+      bar.Padding = new Padding(10, 8, 10, 10);
+      Button btnRename = new Button { Text = "重命名", Width = 80, Height = 30 };
+      Button btnDel = new Button { Text = "删除分组", Width = 80, Height = 30, Margin = new Padding(8, 0, 0, 0) };
+      Button btnClose = new Button { Text = "关闭", Width = 80, Height = 30, Margin = new Padding(8, 0, 0, 0), DialogResult = DialogResult.Cancel };
+
+      btnRename.Click += delegate
+      {
+        string old = Selected();
+        if (old == null) { MessageBox.Show(this, "请先选中一个分组。", "分组管理"); return; }
+        string nn = PromptInput(this, "把分组「" + old + "」重命名为：", old);
+        if (nn == null || nn.Trim().Length == 0 || nn.Trim() == old) return;
+        nn = nn.Trim();
+        if (groups.IndexOf(nn) >= 0) { MessageBox.Show(this, "分组「" + nn + "」已存在。", "分组管理"); return; }
+        apply(old, nn);
+        groups[lst.SelectedIndex] = nn;
+        lst.Items[lst.SelectedIndex] = nn;
+        markChanged();
+      };
+      btnDel.Click += delegate
+      {
+        string old = Selected();
+        if (old == null) { MessageBox.Show(this, "请先选中一个分组。", "分组管理"); return; }
+        if (MessageBox.Show(this, "删除分组「" + old + "」？\n该组预设会移到「未分组」，预设本身不删除。",
+          "确认删除", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        apply(old, "");
+        groups.RemoveAt(lst.SelectedIndex);
+        lst.Items.RemoveAt(lst.SelectedIndex);
+        markChanged();
+      };
+
+      bar.Controls.Add(btnRename);
+      bar.Controls.Add(btnDel);
+      bar.Controls.Add(btnClose);
+      CancelButton = btnClose;
+
+      Controls.Add(lst);
+      Controls.Add(hint);
+      Controls.Add(bar);
+    }
+
+    private string Selected()
+    {
+      return lst.SelectedIndex >= 0 ? (string)lst.Items[lst.SelectedIndex] : null;
+    }
+
+    // 轻量输入对话框（返回 null 表示取消）
+    private static string PromptInput(IWin32Window owner, string prompt, string initial)
+    {
+      Form f = new Form();
+      f.Text = "重命名分组";
+      f.FormBorderStyle = FormBorderStyle.FixedDialog;
+      f.StartPosition = FormStartPosition.CenterParent;
+      f.MaximizeBox = false; f.MinimizeBox = false;
+      f.ClientSize = new Size(320, 130);
+      f.Font = new Font("Microsoft YaHei UI", 9F);
+      Label l = new Label { Text = prompt, Dock = DockStyle.Top, Height = 32, Padding = new Padding(10, 8, 10, 0) };
+      TextBox tb = new TextBox { Dock = DockStyle.Top, Text = initial, Margin = new Padding(10, 4, 10, 0) };
+      FlowLayoutPanel p = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(10, 8, 10, 10) };
+      Button ok = new Button { Text = "确定", Width = 76, Height = 28, DialogResult = DialogResult.OK };
+      Button cancel = new Button { Text = "取消", Width = 76, Height = 28, Margin = new Padding(8, 0, 0, 0), DialogResult = DialogResult.Cancel };
+      p.Controls.Add(ok);
+      p.Controls.Add(cancel);
+      f.Controls.Add(tb);
+      f.Controls.Add(l);
+      f.Controls.Add(p);
+      f.AcceptButton = ok;
+      f.CancelButton = cancel;
+      using (f)
+      {
+        tb.SelectAll();
+        if (f.ShowDialog(owner) != DialogResult.OK) return null;
+        return tb.Text;
+      }
+    }
+  }
+
+  // 编辑清单：左栏=清单条目（− / 份数 / + / ×），右栏=预设库双击添加，已在清单中不可重复添加
+  internal class ListEditForm : Form
+  {
+    private TextBox name;
+    private DataGridView grid;
+    private ListBox lstPresets;
+    private List<Preset> presets;
+    private List<ListItem> items = new List<ListItem>();
+    private LabelList result;
+
+    public static LabelList Ask(IWin32Window owner, LabelList l, List<Preset> presets)
+    {
+      using (ListEditForm f = new ListEditForm(l, presets))
+      {
+        if (f.ShowDialog(owner) != DialogResult.OK) return null;
+        return f.result;
+      }
+    }
+
+    private ListEditForm(LabelList l, List<Preset> presets)
+    {
+      this.presets = presets;
+      Text = l == null ? "新建清单" : "编辑清单";
+      try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location); }
+      catch { }
+      ClientSize = new Size(680, 480);
+      MinimumSize = new Size(620, 430);
+      StartPosition = FormStartPosition.CenterParent;
+
+      if (l != null)
+        foreach (ListItem it in l.items) items.Add(new ListItem(it.name, it.qty, true));
+
+      Label cap = new Label { Text = "清单名称", Dock = DockStyle.Top, Height = 24, Padding = new Padding(8, 4, 0, 0) };
+      name = new TextBox { Dock = DockStyle.Top, Margin = new Padding(8, 0, 8, 6) };
+      name.Text = l == null ? "" : l.name;
+
+      // ---- 左栏：清单条目 ----
+      Label capL = new Label
+      {
+        Text = "清单条目（× 删除；改内容 = 删除后从右侧重新添加）",
+        Dock = DockStyle.Top, Height = 24, Padding = new Padding(4, 6, 0, 0), ForeColor = Color.DimGray
+      };
+      grid = new DataGridView();
+      grid.Dock = DockStyle.Fill;
+      grid.AutoGenerateColumns = false;
+      grid.AllowUserToAddRows = false;
+      grid.AllowUserToDeleteRows = false;
+      grid.RowHeadersVisible = false;
+      grid.BackgroundColor = Color.White;
+      grid.BorderStyle = BorderStyle.FixedSingle;
+      grid.SelectionMode = DataGridViewSelectionMode.CellSelect;
+      grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Name", HeaderText = "品名", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, ReadOnly = true });
+      grid.Columns.Add(new DataGridViewButtonColumn { Name = "Minus", HeaderText = "−", Width = 30, FlatStyle = FlatStyle.Popup });
+      grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Qty", HeaderText = "份数", Width = 52, ReadOnly = true });
+      grid.Columns["Qty"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+      grid.Columns.Add(new DataGridViewButtonColumn { Name = "Plus", HeaderText = "+", Width = 30, FlatStyle = FlatStyle.Popup });
+      grid.Columns.Add(new DataGridViewButtonColumn { Name = "Del", HeaderText = "×", Width = 32, FlatStyle = FlatStyle.Popup });
+      grid.CellClick += delegate(object sender, DataGridViewCellEventArgs e)
+      {
+        if (e.RowIndex < 0 || e.RowIndex >= items.Count) return;
+        string col = grid.Columns[e.ColumnIndex].Name;
+        if (col == "Plus" || col == "Minus")
+        {
+          items[e.RowIndex].qty = Math.Max(1, Math.Min(99, items[e.RowIndex].qty + (col == "Plus" ? 1 : -1)));
+          grid.Rows[e.RowIndex].Cells["Qty"].Value = items[e.RowIndex].qty;
+        }
+        else if (col == "Del")
+        {
+          items.RemoveAt(e.RowIndex);
+          RefreshLeft(); RefreshRight();
+        }
+      };
+      Panel leftHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(4) };
+      leftHost.Controls.Add(grid);
+      leftHost.Controls.Add(capL);
+
+      // ---- 右栏：预设库 ----
+      Label capR = new Label
+      {
+        Text = "预设库（双击添加到左侧；已在清单中的不可添加）",
+        Dock = DockStyle.Top, Height = 24, Padding = new Padding(4, 6, 0, 0), ForeColor = Color.DimGray
+      };
+      lstPresets = new ListBox();
+      lstPresets.Dock = DockStyle.Fill;
+      lstPresets.IntegralHeight = false;
+      // 默认行高在本机字体下偏矮，条目文字互相叠压看不清 → 固定行高 + 白底 + 自绘；
+      // 已在清单中的条目用灰字，与可添加条目一眼区分
+      lstPresets.Font = new Font("Microsoft YaHei", 9f);
+      lstPresets.DrawMode = DrawMode.OwnerDrawFixed;
+      lstPresets.ItemHeight = 22;
+      lstPresets.DrawItem += delegate(object s, DrawItemEventArgs e)
+      {
+        if (e.Index < 0 || e.Index >= lstPresets.Items.Count) return;
+        bool sel = (e.State & DrawItemState.Selected) != DrawItemState.None;
+        using (SolidBrush bg = new SolidBrush(sel ? Color.FromArgb(226, 239, 251) : Color.White))
+          e.Graphics.FillRectangle(bg, e.Bounds);
+        string text = Convert.ToString(lstPresets.Items[e.Index]);
+        bool inList = e.Index < presets.Count && InList(presets[e.Index].name);
+        using (SolidBrush fg = new SolidBrush(inList ? Color.FromArgb(150, 150, 150) : Color.Black))
+        using (StringFormat sf = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoClip })
+          e.Graphics.DrawString(text, lstPresets.Font, fg, e.Bounds, sf);
+      };
+      lstPresets.DoubleClick += delegate
+      {
+        int i = lstPresets.SelectedIndex;
+        if (i < 0 || i >= presets.Count) return;
+        string pname = presets[i].name;
+        foreach (ListItem it in items)
+          if (it.name == pname) return;   // 已在清单中：忽略，防重复
+        items.Add(new ListItem(pname, 1, true));
+        RefreshLeft(); RefreshRight();
+        // 自动选中刚加的行，方便接着点份数
+        if (grid.Rows.Count > 0) grid.CurrentCell = grid.Rows[grid.Rows.Count - 1].Cells["Name"];
+      };
+      Panel rightHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(4) };
+      rightHost.Controls.Add(lstPresets);
+      rightHost.Controls.Add(capR);
+
+      SplitContainer sc = new SplitContainer
+      {
+        Dock = DockStyle.Fill,
+        Orientation = Orientation.Vertical,
+        SplitterWidth = 6
+        // 注意：Panel1MinSize/Panel2MinSize 不能在这里设——控件初始宽度只有 150px、
+        // SplitterDistance 默认 50px，先设 MinSize 会触发 .NET 内部挪分隔条而抛
+        // InvalidOperationException（表现为“点编辑清单就弹错误”）。统一放到 Load 里设。
+      };
+      sc.Panel1.Controls.Add(leftHost);
+      sc.Panel2.Controls.Add(rightHost);
+      Load += delegate
+      {
+        sc.SplitterDistance = Math.Max(300, Math.Min(340, sc.Width - 260 - sc.SplitterWidth));
+        sc.Panel1MinSize = 220;
+        sc.Panel2MinSize = 200;
+      };
+
+      // ---- 底部按钮 ----
+      FlowLayoutPanel bar = new FlowLayoutPanel
+      {
+        Dock = DockStyle.Bottom,
+        Height = 44,
+        FlowDirection = FlowDirection.RightToLeft,
+        WrapContents = false,
+        Padding = new Padding(0, 4, 4, 4)
+      };
+      Button cancel = new Button { Text = "取消", DialogResult = DialogResult.Cancel, Width = 80 };
+      Button ok = new Button { Text = "保存", DialogResult = DialogResult.OK, Width = 80 };
+      ok.Click += delegate
+      {
+        if (name.Text.Trim().Length == 0) { MessageBox.Show("请填写清单名称"); return; }
+        result = new LabelList();
+        result.id = l == null ? ("list_" + Guid.NewGuid().ToString("N").Substring(0, 10)) : l.id;
+        result.name = name.Text.Trim();
+        foreach (ListItem it in items)
+          result.items.Add(new ListItem(it.name, Math.Max(1, Math.Min(99, it.qty)), true));
+      };
+      bar.Controls.Add(cancel);
+      bar.Controls.Add(ok);
+
+      Controls.Add(sc);
+      Controls.Add(bar);
+      Controls.Add(name);
+      Controls.Add(cap);
+      AcceptButton = ok; CancelButton = cancel;
+
+      RefreshLeft(); RefreshRight();
+    }
+
+    private void RefreshLeft()
+    {
+      grid.Rows.Clear();
+      foreach (ListItem it in items)
+        grid.Rows.Add(new object[] { it.name, "−", it.qty, "+", "×" });
+    }
+
+    private void RefreshRight()
+    {
+      lstPresets.Items.Clear();
+      foreach (Preset p in presets)
+        lstPresets.Items.Add(InList(p.name) ? p.name + "（已在清单中）" : p.name);
+    }
+
+    private bool InList(string pname)
+    {
+      foreach (ListItem it in items) if (it.name == pname) return true;
+      return false;
+    }
+  }
+}

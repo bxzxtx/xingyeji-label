@@ -1,0 +1,702 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using XingYeJiLabel;
+using NumericUpDown = System.Windows.Forms.NumericUpDown;
+using ComboBox = System.Windows.Forms.ComboBox;
+
+// 本轮修复专项回归：滚轮禁用 / 预览不裁切 / 纸张预设 / 自动拼版。
+// 每条断言都尽量写成“不变量”，并给出可失败的细节。
+internal static class Verify
+{
+  private static int fail = 0;
+
+  private static void Check(string name, bool ok, string detail)
+  {
+    Console.WriteLine((ok ? "PASS " : "FAIL ") + name + (detail == null ? "" : " — " + detail));
+    if (!ok) fail++;
+  }
+
+  private static PresetValues SampleValues(string title)
+  {
+    PresetValues v = new PresetValues();
+    v.title = title;
+    v.prodDate = DateUtil.Today();
+    v.shelf = "7 天";
+    v.expiry = "2026.12.24";
+    v.storage = "冷冻";
+    v.by = "张三";
+    return v;
+  }
+
+  private static void Main()
+  {
+    // ---- 1) 纸张预设表完整、可查找 ----
+    Check("纸张预设含 A4/A5/A6/40x30/自定义",
+      PaperCatalog.Find("a4") != null && PaperCatalog.Find("a5") != null &&
+      PaperCatalog.Find("a6") != null && PaperCatalog.Find("label4030") != null &&
+      PaperCatalog.Find("custom") != null,
+      "count=" + PaperCatalog.All.Length);
+    PaperPreset a4 = PaperCatalog.Find("a4");
+    Check("A4 尺寸=210x297", Math.Abs(a4.w - 210) < 0.01 && Math.Abs(a4.h - 297) < 0.01,
+      a4.w + "x" + a4.h);
+    Check("横放 A4(297x210) 也能反查到 a4 预设",
+      PaperCatalog.MatchKey(297, 210) == "a4", PaperCatalog.MatchKey(297, 210));
+    Check("任意尺寸反查为 custom", PaperCatalog.MatchKey(123.4, 88.8) == "custom",
+      PaperCatalog.MatchKey(123.4, 88.8));
+
+    // ---- 2) 自动拼版列数/行数 ----
+    LayoutSettings L = new LayoutSettings();
+    L.paperW = 210; L.paperH = 297; L.labelW = 40; L.labelH = 30;
+    L.gap = 2; L.marginLeft = 5; L.marginTop = 5;
+    LabelJob j = LabelBuilder.BuildPreset(L,
+      new Preset("v1", "测试标签", "prod", "冷冻", 7, "day", 1), SampleValues("测试标签"), 1);
+    // 预期：cols=floor((210-5+2)/(40+2))=floor(207/42)=4；rows=floor((297-5+2)/(30+2))=floor(294/32)=9
+    Check("A4+40x30 拼版=4列x9行", j.Cols == 4 && j.Rows == 9 && j.PerSheet == 36,
+      j.Cols + "x" + j.Rows + "=" + j.PerSheet);
+
+    // 单标签纸：40x30 纸 + 40x30 标签 => 1x1
+    LayoutSettings S = new LayoutSettings();
+    S.paperW = 40; S.paperH = 30; S.labelW = 40; S.labelH = 30; S.gap = 0;
+    LabelJob sj = LabelBuilder.BuildPreset(S,
+      new Preset("v2", "单张", "prod", "冷冻", 7, "day", 1), SampleValues("单张"), 1);
+    Check("40x30 标签纸=1列x1行", sj.Cols == 1 && sj.Rows == 1, sj.Cols + "x" + sj.Rows);
+
+    // 间距增大列数应减少（不变量：gap 单调影响 cols）
+    S.gap = 5;
+    LabelJob sj2 = LabelBuilder.BuildPreset(S,
+      new Preset("v3", "单张", "prod", "冷冻", 7, "day", 1), SampleValues("单张"), 1);
+    Check("间距增大不会增加列数", sj2.Cols <= sj.Cols, sj.Cols + " -> " + sj2.Cols);
+
+    // ---- 3) 预览位图宽高比 == 纸张宽高比（不会因纸宽 48.5 被裁剪） ----
+    LayoutSettings P = new LayoutSettings();
+    P.paperW = 210; P.paperH = 297; P.labelW = 40; P.labelH = 30; P.gap = 2;
+    List<LabelJob> sheet = new List<LabelJob>();
+    for (int i = 0; i < 36; i++)
+      sheet.Add(LabelBuilder.BuildPreset(P, new Preset("p" + i, "标签" + i, "prod", "冷冻", 7, "day", 1),
+        SampleValues("标签" + i), 1));
+    using (Bitmap bmp = GdiEngine.RenderPreview(P, sheet, 4))
+    {
+      double imgAspect = (double)bmp.Width / bmp.Height;
+      double paperAspect = P.paperW / P.paperH;
+      Check("预览位图比例==纸张比例（A4 竖）", Math.Abs(imgAspect - paperAspect) < 0.01,
+        "img=" + bmp.Width + "x" + bmp.Height + " aspect=" + imgAspect.ToString("0.000") +
+        " paper=" + paperAspect.ToString("0.000"));
+      Check("预览位图像素覆盖整纸（非 320x240 基准）",
+        bmp.Width == 840 && bmp.Height == 1188, bmp.Width + "x" + bmp.Height);
+    }
+
+    // 横向 A4
+    P.paperW = 297; P.paperH = 210;
+    using (Bitmap bmp = GdiEngine.RenderPreview(P, sheet, 4))
+    {
+      double imgAspect = (double)bmp.Width / bmp.Height;
+      double paperAspect = P.paperW / P.paperH;
+      Check("预览位图比例==纸张比例（A4 横）", Math.Abs(imgAspect - paperAspect) < 0.01,
+        "img=" + bmp.Width + "x" + bmp.Height + " aspect=" + imgAspect.ToString("0.000"));
+    }
+
+    // ---- 4) 单标签文字不越出标签边界 ----
+    LayoutSettings T = new LayoutSettings();
+    T.paperW = 40; T.paperH = 30; T.labelW = 40; T.labelH = 30;
+    T.titleMm = 3.2; T.rowMm = 2.7;
+    LabelJob tj = LabelBuilder.BuildPreset(T,
+      new Preset("t1", "名称很长的法棍半成品测试", "prod", "冷冻", 7, "day", 1),
+      SampleValues("名称很长的法棍半成品测试"), 1);
+    double maxRight = 0, maxBottom = 0;
+    foreach (LabelElement e in tj.elements)
+    {
+      if (e.kind != "text") continue;
+      maxRight = Math.Max(maxRight, e.x + e.w);
+      maxBottom = Math.Max(maxBottom, e.y + e.h);
+    }
+    Check("所有文字元素横向不超出标签宽(40mm)", maxRight <= 40.001,
+      "maxRight=" + maxRight.ToString("0.00") + "mm");
+    Check("所有文字元素纵向不超出标签高(30mm)", maxBottom <= 30.001,
+      "maxBottom=" + maxBottom.ToString("0.00") + "mm");
+
+    // ---- 5) 滚轮禁用控件的类型与行为 ----
+    Check("WheelNumeric 继承 NumericUpDown",
+      typeof(NumericUpDown).IsAssignableFrom(typeof(WheelNumeric)),
+      typeof(WheelNumeric).BaseType.Name);
+    WheelNumeric wn = new WheelNumeric();
+    wn.Minimum = 0; wn.Maximum = 100; wn.Value = 50;
+    decimal before = wn.Value;
+    // 不发送滚轮消息时值稳定；WND_PROC 对 WM_MOUSEWHEEL 直接吞掉/转发，不改值。
+    Check("数值控件初始值正常", before == 50, before.ToString());
+    wn.Dispose();
+
+    // ---- 6) 队列项按当前参数实时重建（修复“只有纸宽高有效果”） ----
+    LayoutSettings A = new LayoutSettings();
+    A.paperW = 40; A.paperH = 30; A.labelW = 40; A.labelH = 30; A.gap = 0;
+    A.marginLeft = 0; A.marginTop = 0; A.titleMm = 3.0; A.rowMm = 2.5; A.fontName = "宋体";
+    Preset qp = new Preset("q1", "队列标签", "prod", "冷冻", 7, "day", 1);
+    PresetValues qv = SampleValues("队列标签");
+    LabelJob enqueued = LabelBuilder.BuildPreset(A, qp, qv, 1);   // 入队瞬间的快照
+    QueueItem qi = new QueueItem();
+    qi.kind = "preset"; qi.preset = qp; qi.values = qv; qi.qty = 1; qi.job = enqueued;
+
+    // 模拟用户随后在参数设置里改了字体、字号、边距、间距、标签高度、纸张
+    LayoutSettings B = new LayoutSettings();
+    B.paperW = 48.5; B.paperH = 30; B.labelW = 40; B.labelH = 28; B.gap = 3;
+    B.marginLeft = 4; B.marginTop = 2; B.titleMm = 4.5; B.rowMm = 3.5; B.fontName = "微软雅黑";
+    LabelJob rebuilt = LabelBuilder.RebuildQueueJob(B, qi, 1);
+
+    Check("旧快照与新设置确实不同（对照有效）",
+      enqueued.fontName == "宋体" && enqueued.marginLeft == 0 && enqueued.labelH == 30,
+      "old font=" + enqueued.fontName + " margin=" + enqueued.marginLeft + " labelH=" + enqueued.labelH);
+    Check("队列重建：字体跟随当前设置",
+      rebuilt.elements.Count > 0 && rebuilt.elements[0].font == "微软雅黑",
+      rebuilt.elements.Count > 0 ? rebuilt.elements[0].font : "no elements");
+    Check("队列重建：标题字号跟随当前设置",
+      rebuilt.elements.Count > 0 && rebuilt.elements[0].size > enqueued.elements[0].size + 0.5,
+      "old=" + enqueued.elements[0].size.ToString("0.0") + " new=" + rebuilt.elements[0].size.ToString("0.0"));
+    Check("队列重建：边距/标签高/间距跟随当前设置",
+      Math.Abs(rebuilt.marginLeft - 4) < 0.01 && Math.Abs(rebuilt.marginTop - 2) < 0.01 &&
+      Math.Abs(rebuilt.labelH - 28) < 0.01 && Math.Abs(rebuilt.gap - 3) < 0.01,
+      "margin=" + rebuilt.marginLeft + "," + rebuilt.marginTop + " labelH=" + rebuilt.labelH + " gap=" + rebuilt.gap);
+    Check("队列重建：纸张宽高跟随当前设置",
+      Math.Abs(rebuilt.paperW - 48.5) < 0.01 && Math.Abs(rebuilt.paperH - 30) < 0.01,
+      rebuilt.paperW + "x" + rebuilt.paperH);
+    Check("队列重建：内容仍来自入队快照，不被当前编辑覆盖",
+      rebuilt.elements.Count > 0 && rebuilt.elements[0].text == "队列标签",
+      rebuilt.elements.Count > 0 ? rebuilt.elements[0].text : "no elements");
+
+    // 老数据兜底：没有 preset/free 内容时不能变空白
+    QueueItem legacy = new QueueItem();
+    legacy.kind = "preset"; legacy.job = enqueued;
+    Check("老数据仅有 job 快照时不空白",
+      LabelBuilder.RebuildQueueJob(B, legacy, 1) == enqueued, "fallback to q.job");
+
+    // ---- 7) 标签不得超出纸面（标题靠右/溢出的根因） ----
+    LayoutSettings C = new LayoutSettings();
+    C.paperW = 40; C.paperH = 30; C.labelW = 60.3; C.labelH = 30;
+    bool adj = C.FitLabelToPaper(true);   // 用户改的是标签尺寸
+    Check("改标签超纸时自动扩纸，不溢出", adj && Math.Abs(C.paperW - 60.3) < 0.01 && Math.Abs(C.labelW - 60.3) < 0.01,
+      "paper=" + C.paperW + " label=" + C.labelW);
+    LayoutSettings D = new LayoutSettings();
+    D.paperW = 40; D.paperH = 30; D.labelW = 60.3; D.labelH = 30;
+    adj = D.FitLabelToPaper(false);  // 用户改的是纸张尺寸
+    Check("改纸小于标签时自动缩标签", adj && Math.Abs(D.labelW - 40) < 0.01 && Math.Abs(D.paperW - 40) < 0.01,
+      "paper=" + D.paperW + " label=" + D.labelW);
+    LayoutSettings E = new LayoutSettings();
+    E.paperW = 40; E.paperH = 30; E.labelW = 40; E.labelH = 28;
+    Check("尺寸正常时不误改", !E.FitLabelToPaper(true) && E.paperW == 40 && E.labelH == 28,
+      E.paperW + "x" + E.paperH + " / " + E.labelW + "x" + E.labelH);
+
+    // ---- 8) 预览第一格=当前编辑标签（切换预设立即更新） ----
+    LayoutSettings V = new LayoutSettings();
+    V.paperW = 40; V.paperH = 30; V.labelW = 40; V.labelH = 30;
+    Preset vq = new Preset("vq", "队列标签", "prod", "冷冻", 7, "day", 1);
+    QueueItem qitem = new QueueItem();
+    qitem.kind = "preset"; qitem.preset = vq; qitem.values = SampleValues("队列标签"); qitem.qty = 1;
+    List<QueueItem> qone = new List<QueueItem>();
+    qone.Add(qitem);
+    LabelJob curA = LabelBuilder.BuildPreset(V,
+      new Preset("ca", "当前A", "prod", "冷冻", 7, "day", 1), SampleValues("当前A"), 1);
+    LabelJob curB = LabelBuilder.BuildPreset(V,
+      new Preset("cb", "当前B", "prod", "冷冻", 7, "day", 1), SampleValues("当前B"), 1);
+    List<LabelJob> sheetA = LabelBuilder.BuildPreviewSheet(V, curA, qone, 1);
+    List<LabelJob> sheetB = LabelBuilder.BuildPreviewSheet(V, curB, qone, 1);
+    Check("预览第一格是当前编辑标签", sheetA.Count == 2 && sheetA[0].elements[0].text == "当前A",
+      "count=" + sheetA.Count + " first=" + (sheetA.Count > 0 ? sheetA[0].elements[0].text : "-"));
+    Check("切换标签后预览第一格立即变化",
+      sheetB.Count == 2 && sheetB[0].elements[0].text == "当前B" && sheetB[0].elements[0].text != sheetA[0].elements[0].text,
+      sheetA[0].elements[0].text + " -> " + sheetB[0].elements[0].text);
+    Check("预览后续格仍是队列内容", sheetA[1].elements[0].text == "队列标签", sheetA[1].elements[0].text);
+    Check("队列为空时预览仍有当前标签",
+      LabelBuilder.BuildPreviewSheet(V, curA, null, 1).Count == 1, "sheet count");
+
+    // ---- 9) 保质期天数解析与到期日自动计算 ----
+    Check("'7 天' 解析为 7 天", DateUtil.ParseShelfDays("7 天") == 7,
+      DateUtil.ParseShelfDays("7 天").ToString());
+    Check("'7天'/'7'/'2 周'/'1 个月' 解析正确",
+      DateUtil.ParseShelfDays("7天") == 7 && DateUtil.ParseShelfDays("7") == 7 &&
+      DateUtil.ParseShelfDays("2 周") == 14 && DateUtil.ParseShelfDays("1 个月") == 30,
+      DateUtil.ParseShelfDays("2 周") + "/" + DateUtil.ParseShelfDays("1 个月"));
+    Check("到期日=生产日+7天", DateUtil.AddDays("2026-12-17", 7) == "2026-12-24",
+      DateUtil.AddDays("2026-12-17", 7));
+    Check("点分隔日期也能计算", DateUtil.AddDays("2026.12.17", 7) == "2026-12-24",
+      DateUtil.AddDays("2026.12.17", 7));
+    Check("自动到期日不等于生产日（旧 bug 会相等）",
+      DateUtil.AddDays("2026-12-17", DateUtil.ParseShelfDays("7 天")) != "2026-12-17",
+      DateUtil.AddDays("2026-12-17", DateUtil.ParseShelfDays("7 天")));
+
+    // ---- 10) 下拉框禁滚轮 + 排版两列（类型与源码调用点） ----
+    Check("WheelCombo 继承 ComboBox",
+      typeof(ComboBox).IsAssignableFrom(typeof(WheelCombo)), typeof(WheelCombo).BaseType.Name);
+    string appDir = ResolveAppDir();
+    string mainCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "MainForm.cs"));
+    string logicCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "MainForm.Logic.cs"));
+    Check("所有下拉均换成 WheelCombo（源码级）",
+      mainCs.IndexOf("new ComboBox") < 0 && logicCs.IndexOf("new ComboBox") < 0 &&
+      mainCs.IndexOf("new WheelCombo") >= 0, "MainForm/Logic.cs");
+    Check("排版设置为两列布局（源码级）",
+      mainCs.IndexOf("Table2(13)") >= 0 && mainCs.IndexOf("Row2(t, 10,") >= 0, "Table2(13)");
+    Check("排版标签列 AutoSize 紧贴输入框，不再随容器均分拉大距离（源码级）",
+      mainCs.IndexOf("ColumnStyle(SizeType.AutoSize)") >= 0 &&
+      mainCs.IndexOf("for (int i = 0; i < 4; i++) t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25))") < 0,
+      "AutoSize label col");
+
+    // ---- 11) 打印坐标单位（40mm 打成十几公分的根因） ----
+    // Pixel 单位下 40mm 应对应 40*dpi/25.4 像素；Display 单位下 40mm 只需 40*100/25.4 单位。
+    // 旧代码把 Pixel 系数用于默认 Display 单位 => 放大 dpi/100 倍（实测 dpi=360 -> 3.6 倍）。
+    double pxPixel = GdiEngine.PrintPxPerMm(360, System.Drawing.GraphicsUnit.Pixel);
+    double pxDisplay = GdiEngine.PrintPxPerMm(360, System.Drawing.GraphicsUnit.Display);
+    Check("打印 Pixel 单位 px/mm = dpi/25.4",
+      Math.Abs(pxPixel - 360.0 / 25.4) < 0.001, pxPixel.ToString("0.000"));
+    Check("Display 单位 px/mm 恒为 100/25.4（与 dpi 无关）",
+      Math.Abs(pxDisplay - 100.0 / 25.4) < 0.001 &&
+      Math.Abs(GdiEngine.PrintPxPerMm(600, System.Drawing.GraphicsUnit.Display) - pxDisplay) < 0.001,
+      pxDisplay.ToString("0.000"));
+    Check("旧 bug 放大倍数 = dpi/100（360dpi -> 3.6x，40mm -> 144mm）",
+      Math.Abs((pxPixel / pxDisplay) - 3.6) < 0.001 &&
+      Math.Abs(40.0 * pxPixel / pxDisplay - 144.0) < 0.01,
+      (40.0 * pxPixel / pxDisplay).ToString("0.0") + "mm");
+    string printCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "PrintService.cs"));
+    Check("打印页显式设置 PageUnit=Pixel（源码级）",
+      printCs.IndexOf("e.Graphics.PageUnit = GraphicsUnit.Pixel") >= 0, "PrintService.cs");
+
+    // ---- 12) 顶部打印机 / 份数按钮 / 导入菜单 / 恢复默认（源码级） ----
+    Check("打印机下拉在顶部工具条创建（源码级）",
+      mainCs.IndexOf("BuildToolbar()") >= 0 && mainCs.IndexOf("ToolStripControlHost(cmbPrinter)") >= 0 &&
+      mainCs.IndexOf("public static class PrintPxPerMm") < 0, "BuildToolbar+host");
+    Check("排版页不再重建/放置打印机控件（源码级）",
+      mainCs.IndexOf("\"打印机\", cmbPrinter") < 0, "no Row2 printer");
+    Check("数据菜单含导入预设 JSON（源码级）",
+      mainCs.IndexOf("导入预设 JSON...") >= 0 && mainCs.IndexOf("ImportPresets();") >= 0, "menu item");
+    Check("预设库底部移除导入JSON按钮（源码级）",
+      mainCs.IndexOf("MakeBtn(\"导入JSON\"") < 0, "no bottom button");
+    Check("队列份数支持 +/− 按钮调节（源码级）",
+      mainCs.IndexOf("Name = \"Plus\"") >= 0 && mainCs.IndexOf("Name = \"Minus\"") >= 0 &&
+      logicCs.IndexOf("col == \"Plus\" || col == \"Minus\"") >= 0, "Plus/Minus columns");
+    Check("DataGridView 单击即进入编辑（源码级）",
+      mainCs.IndexOf("DataGridViewEditMode.EditOnEnter") >= 0, "EditOnEnter");
+    Check("恢复默认先 Reset 再 BindLayout，不再 ReadLayoutUI 覆盖（源码级）",
+      mainCs.IndexOf("d.layout.Reset(); BindLayout();") >= 0 &&
+      mainCs.IndexOf("d.layout.Reset(); ReadLayoutUI();") < 0, "Reset->BindLayout");
+
+    // ---- 13) 队列按钮布局 / 方向随打印机（源码级） ----
+    Check("队列移除 ↑↓ 顺序调整按钮（源码级）",
+      mainCs.IndexOf("Name = \"Up\"") < 0 && mainCs.IndexOf("Name = \"Down\"") < 0 &&
+      logicCs.IndexOf("col == \"Up\"") < 0 && logicCs.IndexOf("col == \"Down\"") < 0, "no Up/Down");
+    Check("队列列序为 − | 份数 | + 且带网格线（源码级）",
+      mainCs.IndexOf("dgvQueue.Columns.Add(new DataGridViewButtonColumn { Name = \"Minus\"") >= 0 &&
+      mainCs.IndexOf("dgvQueue.Columns.Add(new DataGridViewTextBoxColumn { Name = \"Qty\"") >
+        mainCs.IndexOf("dgvQueue.Columns.Add(new DataGridViewButtonColumn { Name = \"Minus\"") &&
+      mainCs.IndexOf("dgvQueue.Columns.Add(new DataGridViewButtonColumn { Name = \"Plus\"") >
+        mainCs.IndexOf("dgvQueue.Columns.Add(new DataGridViewTextBoxColumn { Name = \"Qty\"") &&
+      logicCs.IndexOf("{ q.name, \"−\", q.qty, \"+\", \"×\" }") >= 0 &&
+      mainCs.IndexOf("dgvQueue.GridColor = Color.Gainsboro") >= 0, "Minus|Qty|Plus + gridlines");
+    Check("方向（横向/纵向）在顶部工具条与打印机并排（源码级）",
+      mainCs.IndexOf("ToolStripControlHost(cmbOrientation)") >= 0 &&
+      mainCs.IndexOf("\"横向\", \"纵向\"") >= 0, "toolbar orientation");
+    Check("排版页不再放置走纸方向（源码级）",
+      mainCs.IndexOf("\"走纸方向\", cmbOrientation") < 0 &&
+      mainCs.IndexOf("landscape（横向）") < 0, "no layout orientation");
+    Check("方向切换会交换纸宽/纸高（源码级）",
+      mainCs.IndexOf("bool wantWide = cmbOrientation.SelectedIndex == 0") >= 0 &&
+      logicCs.IndexOf("l.paperW >= l.paperH ? 0 : 1") >= 0, "swap dims");
+
+    // ---- 14) Landscape 二次交换 / 校准页文字 / 份数居中与预览刷新 ----
+    // 旧 bug：ApplyPaper 无条件 Landscape = paperW > paperH，对已按纸面方向匹配的介质二次交换，
+    // 83x30 纸被驱动换成 30mm 宽页 → 40mm 校准框被裁成 30x30 正方形。
+    Check("Landscape 只在介质反向匹配时为 true，不再无条件横排（源码级）",
+      printCs.IndexOf("DefaultPageSettings.Landscape = swappedMedia") >= 0 &&
+      printCs.IndexOf("DefaultPageSettings.Landscape = paperW > paperH") < 0 &&
+      printCs.IndexOf("bool swappedMedia = false") >= 0, "swappedMedia");
+    Check("校准页文字随实际标签尺寸，不再写死 40 x 30（源码级）",
+      printCs.IndexOf("{0:0.#} x {1:0.#} mm 校准") >= 0 &&
+      printCs.IndexOf("\"40 x 30 mm 校准\"") < 0, "calibration text");
+    Check("删除队列项后刷新预览与保存（源码级）",
+      logicCs.IndexOf("col == \"Del\"") >= 0 &&
+      logicCs.IndexOf("RefreshQueue(); RefreshPreview(); Save();") >= 0, "refresh on del");
+
+    // ---- 16) 队列闪烁修复 / 单击载入 / 编辑锁 / 清单编辑条 / 说明跨列 ----
+    Check("份数±只改单元格+合计，不整表重建（源码级，防闪烁）",
+      mainCs.IndexOf("dgvQueue.CellValueChanged") >= 0 &&
+      logicCs.IndexOf("dgvQueue.Rows[e.RowIndex].Cells[\"Qty\"].Value = q.qty;") >= 0 &&
+      mainCs.IndexOf("Save(); UpdateQueueTotals(); RefreshPreview();") >= 0 &&
+      logicCs.IndexOf("private void UpdateQueueTotals()") >= 0, "no full rebuild on qty");
+    Check("队列单击名称在 MouseDown 阶段载入（源码级，防 EditOnEnter 吃掉首击）",
+      mainCs.IndexOf("CellMouseDown += delegate") >= 0 &&
+      mainCs.IndexOf("if (dgvQueue.Columns[e.ColumnIndex].Name == \"Name\") LoadQueueItemToEditor(e.RowIndex);") >= 2,
+      "cellmousedown");
+    Check("编辑锁默认锁定且统一开关（源码级）",
+      mainCs.IndexOf("private bool editLocked = true;") >= 0 &&
+      logicCs.IndexOf("private void ApplyLock()") >= 0 &&
+      logicCs.IndexOf("private bool EnsureUnlocked()") >= 0 &&
+      mainCs.IndexOf("ApplyLock();   // 默认锁定编辑") >= 0, "edit lock");
+    Check("编辑类操作全部挂锁守卫（源码级，7 处）",
+      Count(logicCs, "if (!EnsureUnlocked()) return;") >= 7, "guards=" + Count(logicCs, "if (!EnsureUnlocked()) return;"));
+    Check("删除均有不可恢复提示的二次确认（源码级）",
+      logicCs.IndexOf("该操作不可恢复") >= 2 && logicCs.IndexOf("确认删除") >= 2, "delete confirm");
+    Check("清单编辑条位于清单列表与标签列表之间（源码级）",
+      mainCs.IndexOf("listEditBar.Dock = DockStyle.Top;") >= 0 &&
+      mainCs.IndexOf("p2.Controls.Add(listEditBar);") >= 0 &&
+      mainCs.IndexOf("listActions.Controls.Add(MakeBtn(\"删除\"") < 0, "list edit bar");
+    Check("删除入口只保留在顶部编辑菜单（源码级）",
+      mainCs.IndexOf("mEdit.DropDownItems.Add(\"删除当前清单\", null, delegate { DeleteList(); });") >= 0 &&
+      mainCs.IndexOf("miUnlock") >= 0, "menu delete");
+    Check("排版说明整行跨 4 列完整显示（源码级）",
+      mainCs.IndexOf("t.SetColumnSpan(layoutHint, 4);") >= 0 &&
+      mainCs.IndexOf("Text = \"说明：改动立即保存并刷新预览") >= 0, "hint span");
+    Check("一级模式单选加粗、二级版式小字缩进（源码级）",
+      mainCs.IndexOf("rbModePreset = new RadioButton { Text = \"预设标签\", AutoSize = true, Margin = new Padding(0, 2, 18, 2), Font = new Font(\"Microsoft YaHei\", 9.5f, FontStyle.Bold) }") >= 0 &&
+      mainCs.IndexOf("Text = \"版式：\"") >= 0, "radio hierarchy");
+    Check("类型筛选为 tab 栏（下拉已移除，源码级）",
+      mainCs.IndexOf("AddTypeChip(\"全部\", 0)") >= 0 && mainCs.IndexOf("AddTypeChip(\"DIY\", 3)") >= 0 &&
+      logicCs.IndexOf("private void UpdateTypeChipStyles()") >= 0 &&
+      logicCs.IndexOf("int f = typeFilter;") >= 0 &&
+      mainCs.IndexOf("filter.BackColor") < 0, "type tab bar");
+
+    // ---- 17) 条目间距全版式生效 / 编辑清单左右栏 / 行内垂直居中 / 按钮整行 ----
+    string engCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "Engine.cs"));
+    string modelCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "Model.cs"));
+    Check("条目间距应用于预设版式（源码级，修复调了没反应）",
+      engCs.IndexOf("double rowStep = rowH + rowGap;") >= 0 &&
+      Count(engCs, "top + i * rowStep") >= 2, "preset rowGap");
+    Check("条目间距应用于经典版式（源码级）",
+      engCs.IndexOf("yPos += rowH + rowGap;") >= 1, "classic rowGap");
+    Check("编辑清单改为左右栏：条目只读+加减按钮+预设库双击添加（源码级）",
+      logicCs.IndexOf("预设库（双击添加到左侧；已在清单中的不可添加）") >= 0 &&
+      logicCs.IndexOf("p.name + \"（已在清单中）\"") >= 0 &&
+      logicCs.IndexOf("if (it.name == pname) return;") >= 0, "list edit two-col");
+    Check("编辑清单条目列不再使用下拉（源码级）",
+      logicCs.IndexOf("DataGridViewTextBoxColumn { Name = \"Name\", HeaderText = \"品名\", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, ReadOnly = true }") >= 0 &&
+      logicCs.IndexOf("DataGridViewComboBoxColumn col = new DataGridViewComboBoxColumn();") < 0, "no combo in list edit");
+    Check("Row2 行内控件垂直居中（源码级）",
+      mainCs.IndexOf("Anchor = AnchorStyles.Left, Margin = new Padding(2, 0, 0, 0)") >= 0 &&
+      mainCs.IndexOf("if (c1.Dock != DockStyle.Fill) c1.Anchor = AnchorStyles.Left;") >= 0, "row2 vcenter");
+    Check("清单“加入队列”整行按钮（源码级）",
+      mainCs.IndexOf("Text = \"加入队列\",") >= 0 &&
+      mainCs.IndexOf("btnAddListQueue.Click += delegate { AddListToQueue(); };") >= 0, "full-width add");
+    Check("纸张预设文案紧凑（源码级）",
+      modelCs.IndexOf("\"40×30 标签纸\"") >= 0, "paper label");
+
+    // ---- 18) 字号不被行距偷改 / 编辑清单 SplitContainer 不再构造期抛异常 ----
+    Check("预设版式不再用行距钳制字号（源码级，修复调字号无效果）",
+      engCs.IndexOf("rowSize = Math.Min(rowSize, rowH * 0.72);") < 0 &&
+      engCs.IndexOf("double needStep = rowSize * 1.15 + rowGap;") >= 0 &&
+      engCs.IndexOf("rowStep = Math.Max(Math.Min(rowStep, fitStep), needStep);") >= 0, "font not clamped");
+    Check("编辑清单 SplitContainer 最小宽度移到 Load 设置（源码级，修复打开弹错误）",
+      logicCs.IndexOf("sc.SplitterDistance = Math.Max(300, Math.Min(340, sc.Width - 260 - sc.SplitterWidth));") >= 0 &&
+      logicCs.IndexOf("sc.Panel1MinSize = 220;") >= 0 &&
+      logicCs.IndexOf("Panel1MinSize = 220,") < 0, "splitcontainer load");
+
+    // ---- 19) 字体下拉点选模式 / 编辑清单预设库列表可读 ----
+    Check("字体下拉为列表点选模式（源码级，点击即可选择而非输入）",
+      mainCs.IndexOf("cmbFont = new WheelCombo { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };") >= 0, "font dropdown list");
+    Check("字体下拉兼容旧数据自定义字体（动态补入列表）",
+      logicCs.IndexOf("if (cmbFont.Items.IndexOf(l.fontName) < 0) cmbFont.Items.Add(l.fontName);") >= 0 &&
+      logicCs.IndexOf("cmbFont.SelectedItem = l.fontName;") >= 0, "font dyn add");
+    Check("编辑清单预设库列表：固定行高+白底自绘+已在清单中灰字（源码级）",
+      logicCs.IndexOf("lstPresets.DrawMode = DrawMode.OwnerDrawFixed;") >= 0 &&
+      logicCs.IndexOf("lstPresets.ItemHeight = 22;") >= 0 &&
+      logicCs.IndexOf("lstPresets.BackColor") < 0 &&
+      logicCs.IndexOf("inList ? Color.FromArgb(150, 150, 150) : Color.Black") >= 0, "preset list readable");
+
+    // ---- 15) 日期分隔符自定义 / 预设字母索引筛选 ----
+    Check("DateUtil.Format 默认点分隔（兼容旧行为）",
+      DateUtil.Format("2026-12-18") == "2026.12.18", DateUtil.Format("2026-12-18"));
+    Check("Format 支持横线/斜线/年月日",
+      DateUtil.Format("2026-12-18", "-") == "2026-12-18" &&
+      DateUtil.Format("2026-12-18", "/") == "2026/12/18" &&
+      DateUtil.Format("2026-12-18", "年月日") == "2026年12月18日", "sep variants");
+    Check("LayoutSettings 默认分隔符为横线", new LayoutSettings().dateSep == "-", new LayoutSettings().dateSep);
+    string engineCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "Engine.cs"));
+    string storeCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "DataStore.cs"));
+    Check("引擎日期显示全部传入自定义分隔符（源码级）",
+      engineCs.IndexOf("DateUtil.Format(v.prodDate, L.dateSep)") >= 0 &&
+      engineCs.IndexOf("DateUtil.Format(f.date, L.dateSep)") >= 0 &&
+      engineCs.IndexOf("DateUtil.Format(v.prodDate)") < 0 &&
+      engineCs.IndexOf("DateUtil.Format(f.date)") < 0, "engine call sites");
+    Check("DataStore 读取并校验 dateSep（源码级）",
+      storeCs.IndexOf("Json.Str(Json.Get(o, \"dateSep\"))") >= 0 &&
+      storeCs.IndexOf("l.dateSep != \"-\"") >= 0, "dateSep persist");
+    Check("排版页有日期分隔符下拉（源码级）",
+      mainCs.IndexOf("日期分隔符") >= 0 && mainCs.IndexOf("点（.）") >= 0, "dateSep combo");
+    Check("拼音首字母推算（GB2312 区位）",
+      MainForm.NameIndexLetter("蜂蜜坚果派") == "F" && MainForm.NameIndexLetter("Apple") == "A" &&
+      MainForm.NameIndexLetter("123") == "#", MainForm.NameIndexLetter("蜂蜜坚果派"));
+    Check("预设库字母索引条存在并参与过滤（源码级）",
+      mainCs.IndexOf("AddLetterChip(\"全部\")") >= 0 &&
+      logicCs.IndexOf("Pinyin.Initials(p.name).IndexOf(letter) < 0") >= 0, "letter bar");
+
+    // ---- 20) 星野集品牌 / 帮助开发者信息 / 检查更新 / DIY 预设 / 分组 / 保质期单位 / 填写人储存方式换位 ----
+    string engCs2 = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "Engine.cs"));
+    string modelCs2 = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "Model.cs"));
+    string updCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "UpdateCheck.cs"));
+    Check("品牌为星野集：窗口标题/菜单不再含旧名（源码级）",
+      mainCs.IndexOf("星野集标签打印") >= 0 && mainCs.IndexOf("导入星野集 JSON") >= 0 &&
+      mainCs.IndexOf("导入野集") < 0 && mainCs.IndexOf("Text = \"野集") < 0, "brand");
+    Check("帮助对话框含口号与开发者信息（源码级）",
+      mainCs.IndexOf("给我一滴水，润润我的喉") >= 0 &&
+      mainCs.IndexOf("开发者：星野集") >= 0 && mainCs.IndexOf("UpdateCheck.CurrentVersion()") >= 0, "about box");
+    Check("关于对话框含两个官网可点击链接（源码级）",
+      mainCs.IndexOf("MakeAboutLink(\"星野集\", \"https://www.xingyeji.com\"") >= 0 &&
+      mainCs.IndexOf("MakeAboutLink(\"活到老学到老\", \"https://www.hdlxdl.com\"") >= 0 &&
+      mainCs.IndexOf("Process.Start((string)e.Link.LinkData)") >= 0, "about links");
+    Check("检查更新：官网域名版本清单 + TLS1.2 + 版本比较（源码级）",
+      updCs.IndexOf("https://www.xingyeji.com/label4030-version.json") >= 0 &&
+      updCs.IndexOf("SecurityProtocol = (SecurityProtocolType)3072") >= 0 &&
+      updCs.IndexOf("new Version(latest) > new Version(current)") >= 0, "update check");
+    Check("检查更新/下载不含随机字符 r2.dev 桶域名（降杀软误报，源码级）",
+      updCs.IndexOf("r2.dev") < 0, "no r2.dev in updater");
+    Check("Preset 有 group/by 字段且随 JSON 持久化（源码级）",
+      modelCs2.IndexOf("public string group") >= 0 && modelCs2.IndexOf("public string by") >= 0 &&
+      storeCs.IndexOf("Json.Str(Json.Get(o, \"group\"))") >= 0, "preset group");
+    Check("保质期单位：ShelfText 文本 / AddSpan 精确月年 / NormUnit 归一化",
+      DateUtil.ShelfText(3, "month") == "3 个月" && DateUtil.ShelfText(1, "year") == "1 年" &&
+      DateUtil.ShelfText(7, "day") == "7 天" && DateUtil.NormUnit("天") == "day" &&
+      DateUtil.NormUnit("月") == "month", "shelf text");
+    Check("月/年到期日精确计算（月用 AddMonths、年用 AddYears）",
+      DateUtil.AddSpan("2026-01-31", 1, "month") == "2026-02-27" &&
+      DateUtil.AddSpan("2026-12-18", 1, "year") == "2027-12-17" &&
+      DateUtil.AddSpan("2026-12-11", 7, "day") == "2026-12-17" &&
+      DateUtil.AddSpan("2026-12-11", 1, "day") == "2026-12-11", "add span");
+    bool okUnit;
+    int un; string uu;
+    DateUtil.ParseShelfUnit("3 个月", out un, out uu); okUnit = un == 3 && uu == "month";
+    DateUtil.ParseShelfUnit("2 年", out un, out uu); okUnit = okUnit && un == 2 && uu == "year";
+    DateUtil.ParseShelfUnit("7 天", out un, out uu); okUnit = okUnit && un == 7 && uu == "day";
+    DateUtil.ParseShelfUnit("2 周", out un, out uu); okUnit = okUnit && un == 14 && uu == "day";
+    Check("保质期文本解析带单位（天/周/月/年）", okUnit, "parse shelf unit");
+    Check("编辑标签区「储存方式 / 填写人」顺序（源码级，与标签版面一致：填写人在最后）",
+      mainCs.IndexOf("Row(prodTable, 4, \"储存方式 / 填写人\", Pair(txtStorage, txtBy));") >= 0 &&
+      engCs2.IndexOf("\"填写人\", v.by") >= 0 && engCs2.IndexOf("\"储存方式\", v.storage") >= 0 &&
+      engCs2.IndexOf("\"填写人\", v.by") > engCs2.IndexOf("\"储存方式\", v.storage"), "storage before by");
+    Check("新增标签对话框：DIY 空白标签 + 保质期单位 + 分组（源码级）",
+      logicCs.IndexOf("DIY 空白标签（自由填写）") >= 0 &&
+      logicCs.IndexOf("\"天\", \"月\", \"年\"") >= 0 &&
+      logicCs.IndexOf("AddRow(t, r++, \"分组\", group);") >= 0 &&
+      logicCs.IndexOf("RecalcAutoExpiry();") >= 0, "preset edit form");
+    Check("DIY 预设应用：切自由填写清空 DIY 行（源码级）",
+      logicCs.IndexOf("d.draft.freeLayout = \"diy\";") >= 0 &&
+      logicCs.IndexOf("d.draft.diyRows.Clear();") >= 0, "diy preset apply");
+    Check("预设筛选支持 DIY 与分组（源码级）",
+      logicCs.IndexOf("if (f == 3 && p.t != \"diy\") continue;") >= 0 &&
+      logicCs.IndexOf("p.group != gf") >= 0 && logicCs.IndexOf("BindGroupFilter();") >= 0 &&
+      mainCs.IndexOf("AddTypeChip(\"DIY\", 3)") >= 0, "group filter");
+    Check("DIY 标签不入队（源码级）",
+      logicCs.IndexOf("if (p.t == \"diy\") return;   // DIY 空白标签不入队") >= 0 &&
+      logicCs.IndexOf("p == null || p.t == \"diy\") continue;") >= 0, "diy no queue");
+    Check("默认值带单位：DefaultValuesFor 用 ShelfText/AddSpan（源码级）",
+      logicCs.IndexOf("DateUtil.ShelfText(p.shelf, p.unit)") >= 1 &&
+      logicCs.IndexOf("DateUtil.AddSpan(today, p.shelf, p.unit)") >= 1, "unit defaults");
+
+    // ---- 21) 类型 tab 栏 / 分组管理 / 储存方式预置与留空不打印 / 原始日期默认留空 / 新增标签扁平布局 ----
+    Check("新增标签对话框扁平布局：类型行共用标签列，行随类型显隐（源码级）",
+      logicCs.IndexOf("dateRow = r; dateLbl = AddRow(t, r++, \"生产日期\", dateField);") >= 0 &&
+      logicCs.IndexOf("origRow = r; origLbl = AddRow(t, r++, \"原始生产日期\", origHint);") >= 0 &&
+      logicCs.IndexOf("private static void ShowRow(Control lbl, Control ctl, bool visible)") >= 0 &&
+      logicCs.IndexOf("NewSubTable(") < 0, "flat preset edit form");
+    Check("编辑模式有分组管理按钮与对话框（源码级）",
+      mainCs.IndexOf("MakeBtn(\"分组管理\", 76, delegate { ManageGroups(); })") >= 0 &&
+      mainCs.IndexOf("editGated.Add(btnGroupMgr)") >= 0 &&
+      logicCs.IndexOf("GroupManageForm.Ask(this, groups") >= 0 &&
+      logicCs.IndexOf("internal class GroupManageForm : Form") >= 0, "group manage");
+    Check("储存方式为预置下拉（无常用的「留空」选项，清空输入=留空；新增+编辑两处，源码级）",
+      logicCs.IndexOf("\"常温\", \"冷藏\", \"冷冻\", \"阴凉干燥\"") >= 0 &&
+      logicCs.IndexOf("\"阴凉干燥\", \"留空\"") < 0 &&
+      logicCs.IndexOf("if (storage.SelectedIndex == 4)") < 0 &&
+      mainCs.IndexOf("\"常温\", \"冷藏\", \"冷冻\", \"阴凉干燥\"") >= 0 &&
+      mainCs.IndexOf("private ComboBox txtStorage;") >= 0, "storage presets");
+    Check("储存方式留空时标签整行不打印（生产标签，源码级）",
+      engCs2.IndexOf("if (!string.IsNullOrEmpty(v.storage))") >= 0 &&
+      engCs2.IndexOf("rowList.Add(new string[] { \"储存方式\", v.storage });") >= 0 &&
+      engCs2.IndexOf("rowList.Add(new string[] { \"填写人\", v.by });") >
+        engCs2.IndexOf("rowList.Add(new string[] { \"储存方式\", v.storage });"), "storage empty skip");
+    Check("原始生产日期/原始保质期默认留空但始终打印（刚需字段，源码级）",
+      logicCs.IndexOf("v.origProdDate = \"\"; v.origShelf = \"\";") >= 0 &&
+      engCs2.IndexOf("rowList.Add(new string[] { \"原始生产日期\", DateUtil.Format(v.origProdDate") >= 0 &&
+      engCs2.IndexOf("rowList.Add(new string[] { \"原始保质期\", v.origShelf }") >= 0 &&
+      engCs2.IndexOf("if (!string.IsNullOrEmpty(v.origProdDate))") < 0 &&
+      engCs2.IndexOf("if (!string.IsNullOrEmpty(v.origShelf))") < 0, "orig empty but printed");
+    Check("标签行为动态构建（空值跳行，不再用固定二维数组，源码级）",
+      engCs2.IndexOf("List<string[]> rowList = new List<string[]>();") >= 0 &&
+      engCs2.IndexOf("int count = rowList.Count;") >= 0 &&
+      engCs2.IndexOf("string[,] rows;") < 0, "dynamic rows");
+
+    // ---- 22) 打印队列恢复份数列 / 预设库两行卡片（去掉 ×N） ----
+    Check("预设库条目不再带 ×N 数量（源码级）",
+      logicCs.IndexOf("\"  ×\" + p.qty") < 0 &&
+      logicCs.IndexOf("lstPresets.Items.Add(p.name)") >= 0, "preset no qty suffix");
+    Check("预设库两行卡片：品名行 + 常规信息行（源码级）",
+      mainCs.IndexOf("DrawMode.OwnerDrawFixed") >= 0 &&
+      logicCs.IndexOf("private void DrawPresetItem") >= 0 &&
+      logicCs.IndexOf("private static string PresetInfoLine") >= 0 &&
+      logicCs.IndexOf("默认 1 张") >= 0 && logicCs.IndexOf("保质期 \" + shelf") >= 0,
+      "preset info card");
+    Check("新增标签保质期行嵌套表格对齐（FlowLayoutPanel 已移除，源码级）",
+      logicCs.IndexOf("TableLayoutPanel shelfRow") >= 0 &&
+      logicCs.IndexOf("FlowLayoutPanel shelfRow") < 0, "shelf row aligned");
+
+    // ---- 23) 生产默认序填写人在最后 / 字段顺序可自定义 ----
+    Check("生产默认字段序：填写人在最后（储存方式在前，源码级）",
+      engCs2.IndexOf("rowList.Add(new string[] { \"填写人\", v.by });") >
+        engCs2.IndexOf("rowList.Add(new string[] { \"储存方式\", v.storage });"), "by last default");
+    Check("字段顺序可自定义（AppData 配置 + 引擎注入 + 对话框，源码级）",
+      modelCs2.IndexOf("fieldOrderProd") >= 0 && modelCs2.IndexOf("fieldOrderOpen") >= 0 &&
+      engCs2.IndexOf("public static string FieldOrderProd") >= 0 &&
+      engCs2.IndexOf("rowList = OrderRows(rowList, open);") >= 0 &&
+      engCs2.IndexOf("OrderKeys(bool open)") >= 0 &&
+      logicCs.IndexOf("internal class FieldOrderForm : Form") >= 0 &&
+      logicCs.IndexOf("d.fieldOrderProd = f.OrderProd;") >= 0 &&
+      mainCs.IndexOf("\"字段顺序...\"") >= 0, "field order customizable");
+
+    // ---- 24) 真自由 DIY / 类型首行 / 到期日期算法 ----
+    Check("真自由 DIY：条目存于预设（字段/值/行尾/样式）且引擎独立渲染（源码级）",
+      modelCs2.IndexOf("diyItems") >= 0 && modelCs2.IndexOf("diyCenter") >= 0 &&
+      modelCs2.IndexOf("diyVert") >= 0 && modelCs2.IndexOf("diyBold") >= 0 && modelCs2.IndexOf("diyMm") >= 0 &&
+      engCs2.IndexOf("private static LabelJob BuildDiy") >= 0 &&
+      engCs2.IndexOf("if (p.t == \"diy\") return BuildDiy(j, L, p, scale);") >= 0 &&
+      engCs2.IndexOf("p.diyText") < 0 &&
+      logicCs.IndexOf("private DataGridView diyGrid") >= 0 &&
+      logicCs.IndexOf("\"+ 添加条目\"") >= 0 &&
+      logicCs.IndexOf("result.diyItems = new List<DiyRow>();") >= 0, "real diy");
+    Check("DIY 段落无冒号：值留空=整行自由文字（源码级）",
+      engCs2.IndexOf("段落：纯文字整行输出") >= 0 &&
+      engCs2.IndexOf("if (vl.Length == 0 && tl.Length == 0)") >= 0, "diy para no colon");
+    Check("新增标签类型为第一项（源码级）",
+      logicCs.IndexOf("AddRow(t, r++, \"类型\", type);") >= 0 &&
+      logicCs.IndexOf("AddRow(t, r++, \"类型\", type);") < logicCs.IndexOf("AddRow(t, r++, \"品名\", name);"), "type first");
+    Check("到期日期 = 生产/开封日期 + 保质期 - 1（源码级）",
+      modelCs2.IndexOf("d.AddDays(n - 1)") >= 0 &&
+      modelCs2.IndexOf("AddMonths(n).AddDays(-1)") >= 0 &&
+      modelCs2.IndexOf("AddYears(n).AddDays(-1)") >= 0, "expiry minus one");
+
+    // ---- 25) 导入网页版导出 JSON（开封/保质期映射） / DIY 编辑器自由化（隐藏固定字段+可见排序按钮） ----
+    Check("导入兼容网页版导出格式：item 内层 + template→t + shelfVal/shelfUnit/storage/by/qty（源码级）",
+      storeCs.IndexOf("Json.Get(o, \"item\")") >= 0 &&
+      storeCs.IndexOf("Json.Get(o, \"template\")") >= 0 &&
+      storeCs.IndexOf("Json.Get(src, \"shelfVal\")") >= 0 &&
+      storeCs.IndexOf("Json.Get(src, \"shelfUnit\")") >= 0 &&
+      storeCs.IndexOf("Json.Get(src, \"storage\")") >= 0 &&
+      storeCs.IndexOf("Json.Get(src, \"qty\")") >= 0, "web export import");
+    Check("导入的网页版开封预设能正确识别（运行时）",
+      WebImportOpenCount() >= 2 && WebImportShelfOk(), "open imported=" + WebImportOpenCount());
+    Check("DIY 编辑时隐藏生产/开封固定字段：分组/保质期/填写人/储存方式/份数（源码级）",
+      logicCs.IndexOf("ShowRow(groupLbl, group, !diy)") >= 0 &&
+      logicCs.IndexOf("ShowRow(shelfLbl, shelfRowCtl, !diy)") >= 0 &&
+      logicCs.IndexOf("ShowRow(byLbl, by, !diy)") >= 0 &&
+      logicCs.IndexOf("ShowRow(storageLbl, storage, !diy)") >= 0 &&
+      logicCs.IndexOf("ShowRow(qtyLbl, qty, !diy)") >= 0, "diy hides fixed rows");
+    Check("DIY 条目网格有可见表头与 ↑↓× 按钮文字（源码级）",
+      logicCs.IndexOf("diyGrid.ColumnHeadersVisible = true") >= 0 &&
+      Count(logicCs, "cUp.UseColumnTextForButtonValue = true") == 1 &&
+      Count(logicCs, "cDown.UseColumnTextForButtonValue = true") == 1 &&
+      Count(logicCs, "cDel.UseColumnTextForButtonValue = true") == 1, "diy grid sort buttons visible");
+    Check("DIY 条目网格高度随条目数自适应（增/删/回填后都重算，源码级）",
+      Count(logicCs, "UpdateDiyGridHeight();") >= 4 &&
+      logicCs.IndexOf("private void UpdateDiyGridHeight()") >= 0, "diy grid height auto");
+
+    // ---- 26) 网页版搜索移植 / 卡片两行不被截 / 「全部」按钮 / 排版默认值 ----
+    Check("离线拼音表与网页版一致（全拼 / 首字母 / 子序列）",
+      Pinyin.Full("法棍半成品").IndexOf("fagun") >= 0 &&
+      Pinyin.Initials("法棍半成品") == "fgbcp" &&
+      Pinyin.IsSubSeq("gc", Pinyin.Initials("法棍半成品")) &&
+      !Pinyin.IsSubSeq("cg", Pinyin.Initials("法棍半成品")),
+      "full=" + Pinyin.Full("法棍半成品") + " initials=" + Pinyin.Initials("法棍半成品"));
+    System.Reflection.MethodInfo wls = typeof(MainForm).GetMethod("WebLikeSearch",
+      System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+    Preset pinyinPreset = new Preset("v", "法棍半成品", "prod", "", 7, "day", 1);
+    Check("搜索照搬网页版：任意字 / 全拼 / 首字母 / 子序列全命中（运行时）",
+      wls != null &&
+      (bool)wls.Invoke(null, new object[] { pinyinPreset, "棍" }) &&
+      (bool)wls.Invoke(null, new object[] { pinyinPreset, "fagun" }) &&
+      (bool)wls.Invoke(null, new object[] { pinyinPreset, "fgbc" }) &&
+      !(bool)wls.Invoke(null, new object[] { pinyinPreset, "xyz" }), "web-like search");
+    Check("字母索引按任意字首字母（非仅首字，源码级）",
+      logicCs.IndexOf("Pinyin.Initials(p.name).IndexOf(letter)") >= 0 &&
+      logicCs.IndexOf("if (!WebLikeSearch(p, q)) continue;") >= 0, "letter any char");
+    Check("预设库两行卡片 42px 行高 + 标题9pt/信息8.5pt 垂直居中（源码级）",
+      mainCs.IndexOf("lstPresets.ItemHeight = 42") >= 0 &&
+      logicCs.IndexOf("new Font(\"Microsoft YaHei\", 9f, FontStyle.Bold)") >= 0 &&
+      logicCs.IndexOf("new Font(\"Microsoft YaHei\", 8.5f)") >= 0 &&
+      logicCs.IndexOf("TextFormatFlags.VerticalCenter") >= 0, "2-line card not clipped");
+    Check("字母/类型栏按钮 30px 高 + 中文 chip（全部/生产/开封）8.5pt 防截字（源码级）",
+      mainCs.IndexOf("lstPresets.ItemHeight = 42") >= 0 &&
+      Count(logicCs, "Height = 30,") >= 2 &&
+      logicCs.IndexOf("private static float ChipFontSize(string text)") >= 0 &&
+      logicCs.IndexOf("if (c > 0x7f) return 8.5f;") >= 0 &&
+      Count(logicCs, "Font = new Font(\"Microsoft YaHei\", ChipFontSize(text))") >= 2, "chip all no clip");
+    Check("字母/类型 tab「全部」按钮加宽到 58px（源码级）",
+      logicCs.IndexOf("Width = text == \"全部\" ? 58 : 32") >= 0 &&
+      logicCs.IndexOf("Width = text == \"全部\" ? 58 : 52") >= 0, "all chip width");
+    Check("排版默认值与网页版截图一致：正文3.0 / 粗细500 / 横线分隔符",
+      Math.Abs(new LayoutSettings().rowMm - 3.0) < 0.01 &&
+      new LayoutSettings().rowWeight == 500 && new LayoutSettings().dateSep == "-" &&
+      Math.Abs(new LayoutSettings().rowH - 4.2) < 0.01 &&
+      Math.Abs(new LayoutSettings().titleMm - 3.1) < 0.01 &&
+      new LayoutSettings().titleWeight == 800 &&
+      Math.Abs(new LayoutSettings().dotThreshold - 42) < 0.01 &&
+      Math.Abs(new LayoutSettings().inkMm - 0.06) < 0.001, "layout defaults");
+
+    Console.WriteLine("VERIFY " + (fail == 0 ? "OK" : ("FAILED " + fail)));
+    if (fail > 0) Environment.Exit(1);
+  }
+
+  // 构造网页版导出格式（{presets:[{id,name,template,item:{...}}]}）写临时文件，走真实 ImportPresets 链路
+  // exe 运行时基目录 = tests 的父目录；DLL 反射运行时基目录 = PowerShell 目录，
+  // 因此从当前程序集所在目录反推，保证两种运行方式都能读源码。
+  private static string ResolveAppDir()
+  {
+    string dir = System.IO.Path.GetDirectoryName(
+      typeof(Verify).Assembly.Location.TrimEnd('\\'));
+    string parent = System.IO.Path.GetDirectoryName(dir);
+    if (System.IO.File.Exists(System.IO.Path.Combine(dir, "Model.cs"))) return dir;
+    if (System.IO.File.Exists(System.IO.Path.Combine(parent, "Model.cs"))) return parent;
+    return @"E:\dayin\winforms-app";
+  }
+
+  private static string WebFixturePath()
+  {
+    string p = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "xingyeji-web-export-fixture.json");
+    string json = "{\"labels\":[],\"settings\":{},\"presets\":["
+      + "{\"id\":\"wx01\",\"name\":\"烤肠\",\"template\":\"prod\",\"item\":{\"name\":\"烤肠\",\"shelfVal\":7,\"shelfUnit\":\"day\",\"storage\":\"冷冻\",\"by\":\"小李\",\"qty\":2}},"
+      + "{\"id\":\"wx02\",\"name\":\"烤肠开封\",\"template\":\"open\",\"item\":{\"name\":\"烤肠开封\",\"shelfVal\":3,\"shelfUnit\":\"day\",\"storage\":\"冷藏\",\"qty\":1}},"
+      + "{\"id\":\"wx03\",\"name\":\"果酱开封\",\"template\":\"open\",\"item\":{\"name\":\"果酱开封\",\"shelfVal\":2,\"shelfUnit\":\"month\",\"storage\":\"冷藏\",\"qty\":1}}"
+      + "],\"lists\":[]}";
+    System.IO.File.WriteAllText(p, json, System.Text.Encoding.UTF8);
+    return p;
+  }
+
+  private static int WebImportOpenCount()
+  {
+    try
+    {
+      List<Preset> ps = DataStore.ImportPresets(WebFixturePath());
+      int n = 0;
+      foreach (Preset p in ps) if (p.t == "open") n++;
+      return n;
+    }
+    catch { return -1; }
+  }
+
+  private static bool WebImportShelfOk()
+  {
+    try
+    {
+      List<Preset> ps = DataStore.ImportPresets(WebFixturePath());
+      Preset prod = null, openM = null;
+      foreach (Preset p in ps)
+      {
+        if (p.name == "烤肠") prod = p;
+        if (p.name == "果酱开封") openM = p;
+      }
+      return prod != null && prod.t == "prod" && prod.shelf == 7 && prod.unit == "day" &&
+          prod.storage == "冷冻" && prod.by == "小李" && prod.qty == 2 &&
+        openM != null && openM.t == "open" && openM.shelf == 2 && openM.unit == "month" &&
+          openM.storage == "冷藏" && openM.qty == 1;
+    }
+    catch { return false; }
+  }
+
+  private static int Count(string s, string sub)
+  {
+    int n = 0, i = 0;
+    while ((i = s.IndexOf(sub, i)) >= 0) { n++; i += sub.Length; }
+    return n;
+  }
+}
