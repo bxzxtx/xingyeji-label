@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Data;
 using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
@@ -1620,7 +1621,7 @@ namespace XingYeJiLabel
       // DIY 真自由条目编辑器：字段名/值/行尾文字都可改，可增删与排序；样式全局设置
       TableLayoutPanel diyEditor = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0), ColumnCount = 1 };
       Label diyTip = new Label { Dock = DockStyle.Top, Height = 18, ForeColor = Color.DimGray, AutoEllipsis = true,
-        Text = "字段名 / 值 / 行尾文字都可改；值留空 = 整行自由文字（无冒号）；↑↓ 排序，× 删除" };
+        Text = "类型：行 = 字段名：值＋行尾文字；段落 = 整行自由文字（无冒号）；↑↓ 排序，× 删除" };
       diyGrid = new DataGridView();
       diyGrid.Dock = DockStyle.Top;
       diyGrid.Height = 132;
@@ -1646,19 +1647,36 @@ namespace XingYeJiLabel
       cUp.Name = "up"; cUp.HeaderText = "↑"; cUp.Text = "↑"; cUp.UseColumnTextForButtonValue = true;
       cDown.Name = "down"; cDown.HeaderText = "↓"; cDown.Text = "↓"; cDown.UseColumnTextForButtonValue = true;
       cDel.Name = "del"; cDel.HeaderText = "×"; cDel.Text = "×"; cDel.UseColumnTextForButtonValue = true;
+      // 类型列（行/段落）与右侧「编辑标签」面板一致：段落 = 整行自由文字（无冒号）。
+      // FlatStyle 用 Popup：Flat 在启用视觉样式时下拉列表与单元格会渲染成黑块（右侧面板已踩过）
+      DataTable diyKindTbl = new DataTable();
+      diyKindTbl.Columns.Add("cn", typeof(string));
+      diyKindTbl.Columns.Add("val", typeof(string));
+      diyKindTbl.Rows.Add("行", "row");
+      diyKindTbl.Rows.Add("段落", "para");
+      DataGridViewComboBoxColumn cKind = new DataGridViewComboBoxColumn();
+      cKind.Name = "Kind"; cKind.HeaderText = "类型"; cKind.Width = 56;
+      cKind.DataSource = diyKindTbl; cKind.DisplayMember = "cn"; cKind.ValueMember = "val";
+      cKind.FlatStyle = FlatStyle.Popup;
+      diyGrid.Columns.Insert(0, cKind);
+      // 即时提交未落盘的编辑（下拉刚改完就点保存、回车确认等场景，否则单元格值还在编辑控件里没写回）
+      diyGrid.CurrentCellDirtyStateChanged += delegate
+      {
+        if (diyGrid.IsCurrentCellDirty) diyGrid.CommitEdit(DataGridViewDataErrorContexts.Commit);
+      };
       diyGrid.CellClick += delegate(object s, DataGridViewCellEventArgs e)
       {
         if (e.RowIndex < 0) return;
-        if (e.ColumnIndex == 3 && e.RowIndex > 0) SwapDiyRows(e.RowIndex, e.RowIndex - 1);
-        else if (e.ColumnIndex == 4 && e.RowIndex < diyGrid.Rows.Count - 1) SwapDiyRows(e.RowIndex, e.RowIndex + 1);
-        else if (e.ColumnIndex == 5) { diyGrid.Rows.RemoveAt(e.RowIndex); UpdateDiyGridHeight(); }
+        if (e.ColumnIndex == 4 && e.RowIndex > 0) SwapDiyRows(e.RowIndex, e.RowIndex - 1);
+        else if (e.ColumnIndex == 5 && e.RowIndex < diyGrid.Rows.Count - 1) SwapDiyRows(e.RowIndex, e.RowIndex + 1);
+        else if (e.ColumnIndex == 6) { diyGrid.Rows.RemoveAt(e.RowIndex); UpdateDiyGridHeight(); }
       };
       Button btnAddItem = new Button { Text = "+ 添加条目", Width = 96, Height = 26 };
       btnAddItem.Click += delegate
       {
-        diyGrid.Rows.Add("", "", "");
+        diyGrid.Rows.Add("row", "", "", "");
         UpdateDiyGridHeight();
-        diyGrid.CurrentCell = diyGrid.Rows[diyGrid.Rows.Count - 1].Cells[0];
+        diyGrid.CurrentCell = diyGrid.Rows[diyGrid.Rows.Count - 1].Cells[1];
       };
       FlowLayoutPanel diyOpts = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0), Padding = new Padding(0, 4, 0, 0) };
       chkDiyCenter = new CheckBox { Text = "水平居中", AutoSize = true };
@@ -1686,7 +1704,8 @@ namespace XingYeJiLabel
       // 回填（编辑已有 DIY 预设）
       if (p != null && p.diyItems != null)
         foreach (DiyRow dr in p.diyItems)
-          diyGrid.Rows.Add(dr.label == null ? "" : dr.label, dr.value == null ? "" : dr.value, dr.right == null ? "" : dr.right);
+          diyGrid.Rows.Add(dr.kind == "para" ? "para" : "row",
+            dr.label == null ? "" : dr.label, dr.value == null ? "" : dr.value, dr.right == null ? "" : dr.right);
       UpdateDiyGridHeight();
       chkDiyCenter.Checked = p != null && p.diyCenter;
       chkDiyVert.Checked = p != null && p.diyVert;
@@ -1710,6 +1729,9 @@ namespace XingYeJiLabel
       Button ok = new Button { Text = "保存", Width = 90, Height = 30, Margin = new Padding(8, 0, 0, 0) };
       ok.Click += delegate
       {
+        // 提交网格中尚未落盘的编辑：按回车（AcceptButton）或直接点保存时，
+        // DataGridView 不会自动结束当前单元格编辑，漏掉这步会把整行当空行丢弃（=「内容不保存」）
+        diyGrid.EndEdit();
         if (type.SelectedIndex != 2 && name.Text.Trim().Length == 0)
         {
           MessageBox.Show("请填写品名", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -1735,11 +1757,12 @@ namespace XingYeJiLabel
           foreach (DataGridViewRow row in diyGrid.Rows)
           {
             if (row.IsNewRow) continue;
-            string lb = Convert.ToString(row.Cells[0].Value == null ? "" : row.Cells[0].Value).Trim();
-            string vl = Convert.ToString(row.Cells[1].Value == null ? "" : row.Cells[1].Value).Trim();
-            string tl = Convert.ToString(row.Cells[2].Value == null ? "" : row.Cells[2].Value).Trim();
+            string kd = Convert.ToString(row.Cells[0].Value == null ? "" : row.Cells[0].Value);
+            string lb = Convert.ToString(row.Cells[1].Value == null ? "" : row.Cells[1].Value).Trim();
+            string vl = Convert.ToString(row.Cells[2].Value == null ? "" : row.Cells[2].Value).Trim();
+            string tl = Convert.ToString(row.Cells[3].Value == null ? "" : row.Cells[3].Value).Trim();
             if (lb.Length == 0 && vl.Length == 0 && tl.Length == 0) continue;
-            DiyRow dr = new DiyRow { label = lb, value = vl, right = tl, kind = "row" };
+            DiyRow dr = new DiyRow { label = lb, value = vl, right = tl, kind = kd == "para" ? "para" : "row" };
             result.diyItems.Add(dr);
           }
           result.diyCenter = chkDiyCenter.Checked;
@@ -1804,7 +1827,7 @@ namespace XingYeJiLabel
       ShowRow(storageLbl, storage, !diy);
       ShowRow(qtyLbl, qty, !diy);
       diyEditorCtl.Visible = diy;
-      if (diy && diyGrid.Rows.Count == 0) { diyGrid.Rows.Add("", "", ""); UpdateDiyGridHeight(); }
+      if (diy && diyGrid.Rows.Count == 0) { diyGrid.Rows.Add("row", "", "", ""); UpdateDiyGridHeight(); }
       RecalcAutoExpiry();
     }
 

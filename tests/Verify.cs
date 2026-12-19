@@ -558,6 +558,15 @@ internal static class Verify
     Check("DIY 段落无冒号：值留空=整行自由文字（源码级）",
       engCs2.IndexOf("段落：纯文字整行输出") >= 0 &&
       engCs2.IndexOf("if (vl.Length == 0 && tl.Length == 0)") >= 0, "diy para no colon");
+    Check("新增标签 DIY 编辑器含类型列（行/段落）且保存前提交编辑（源码级）",
+      logicCs.IndexOf("cKind.HeaderText = \"类型\"") >= 0 &&
+      logicCs.IndexOf("cKind.FlatStyle = FlatStyle.Popup") >= 0 &&
+      logicCs.IndexOf("diyGrid.EndEdit();") >= 0 &&
+      logicCs.IndexOf("diyGrid.CurrentCellDirtyStateChanged") >= 0 &&
+      logicCs.IndexOf("kind = kd == \"para\" ? \"para\" : \"row\"") >= 0, "dialog diy kind+commit");
+    Check("DIY 类型下拉非 Flat 渲染（修复下拉/单元格黑块，源码级）",
+      mainCs.IndexOf("FlatStyle = FlatStyle.Popup });") >= 0 &&
+      mainCs.IndexOf("FlatStyle = FlatStyle.Flat }") < 0, "diy combo popup");
     Check("新增标签类型为第一项（源码级）",
       logicCs.IndexOf("AddRow(t, r++, \"类型\", type);") >= 0 &&
       logicCs.IndexOf("AddRow(t, r++, \"类型\", type);") < logicCs.IndexOf("AddRow(t, r++, \"品名\", name);"), "type first");

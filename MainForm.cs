@@ -818,13 +818,14 @@ namespace XingYeJiLabel
       dgvDiy = Grid();
       dgvDiy.Dock = DockStyle.Fill;
       dgvDiy.SelectionMode = DataGridViewSelectionMode.CellSelect;
-      // 类型下拉显示中文、存储仍用 row/para（数据格式与引擎不变）
+      // 类型下拉显示中文、存储仍用 row/para（数据格式与引擎不变）；
+      // FlatStyle 必须 Popup：Flat 在启用视觉样式时单元格与下拉列表会渲染成黑块（用户实测截图复现）
       DataTable kindTbl = new DataTable();
       kindTbl.Columns.Add("cn", typeof(string));
       kindTbl.Columns.Add("val", typeof(string));
       kindTbl.Rows.Add("行", "row");
       kindTbl.Rows.Add("段落", "para");
-      dgvDiy.Columns.Add(new DataGridViewComboBoxColumn { Name = "Kind", HeaderText = "类型", Width = 70, DataSource = kindTbl, DisplayMember = "cn", ValueMember = "val", FlatStyle = FlatStyle.Flat });
+      dgvDiy.Columns.Add(new DataGridViewComboBoxColumn { Name = "Kind", HeaderText = "类型", Width = 70, DataSource = kindTbl, DisplayMember = "cn", ValueMember = "val", FlatStyle = FlatStyle.Popup });
       dgvDiy.Columns.Add(new DataGridViewTextBoxColumn { Name = "Label", HeaderText = "字段名", Width = 100 });
       dgvDiy.Columns.Add(new DataGridViewTextBoxColumn { Name = "Value", HeaderText = "内容", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
       dgvDiy.Columns.Add(new DataGridViewTextBoxColumn { Name = "Right", HeaderText = "行尾", Width = 80 });
