@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# 负向对照 21：证明本轮两条新 Verify 断言（dialog diy kind+commit / diy combo popup）真的会变红。
+# 负向对照 21：证明本轮新增 Verify 断言（diy kind+commit / popup / queue / copyback / mm-bold-chips / swap）真的会变红。
 # 用真实代码替换注入（不是注释），跑完还原。
 import shutil, subprocess, sys, os
 
@@ -56,6 +56,33 @@ try:
         fails.append('case3: 期望变红但 VERIFY OK')
     else:
         print('case3 变红 OK (diy queue with items)')
+    restore()
+
+    # 4) EditPreset 删掉 DIY 字段回写整段 → edit preset diy copyback 断言应变红
+    s = open(logic, encoding='utf-8').read()
+    s = s.replace('''      p.diyItems = edited.diyItems;
+      p.diyCenter = edited.diyCenter;
+      p.diyVert = edited.diyVert;
+      p.diyBold = edited.diyBold;
+      p.diyMm = edited.diyMm;''', '')
+    open(logic, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case4: 期望变红但 VERIFY OK')
+    else:
+        print('case4 变红 OK (edit preset diy copyback)')
+    restore()
+
+    # 5) 排序交换回退为 3 列 → diy swap 6 cols 断言应变红
+    s = open(logic, encoding='utf-8').read()
+    s = s.replace('for (int c = 0; c < 6; c++)', 'for (int c = 0; c < 3; c++)')
+    open(logic, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case5: 期望变红但 VERIFY OK')
+    else:
+        print('case5 变红 OK (diy swap 6 cols)')
+    restore()
 finally:
     restore()
     for f in (logic_bak, main_bak):
@@ -69,4 +96,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：两条新断言均证明会变红，还原后复绿')
+print('NEGATIVE21 OK：5 个 case 全部证明会变红，还原后复绿')

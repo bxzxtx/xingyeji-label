@@ -566,6 +566,20 @@ internal static class Verify
       logicCs.IndexOf("diyGrid.EndEdit();") >= 0 &&
       logicCs.IndexOf("diyGrid.CurrentCellDirtyStateChanged") >= 0 &&
       logicCs.IndexOf("kind = kd == \"para\" ? \"para\" : \"row\"") >= 0, "dialog diy kind+commit");
+    Check("编辑预设保存回写 DIY 全部字段（修「编辑后保存还是旧值」，源码级）",
+      logicCs.IndexOf("p.diyItems = edited.diyItems;") >= 0 &&
+      logicCs.IndexOf("p.diyCenter = edited.diyCenter;") >= 0 &&
+      logicCs.IndexOf("p.diyVert = edited.diyVert;") >= 0 &&
+      logicCs.IndexOf("p.diyBold = edited.diyBold;") >= 0 &&
+      logicCs.IndexOf("p.diyMm = edited.diyMm;") >= 0, "edit preset diy copyback");
+    Check("DIY 对话框单条目排版（字号mm/粗）+ 条目预置库 chips（参考网页版积木添加，源码级）",
+      logicCs.IndexOf("cMm.HeaderText = \"字号mm\"") >= 0 &&
+      logicCs.IndexOf("cBold.HeaderText = \"粗\"") >= 0 &&
+      logicCs.IndexOf("mm = mmd, bold = bd") >= 0 &&
+      logicCs.IndexOf("Action<string, string, string, string> mkChip") >= 0 &&
+      logicCs.IndexOf("mkChip(\"基础\", \"生产日期\", \"\", \"\")") >= 0, "dialog diy mm bold chips");
+    Check("DIY ↑↓ 排序交换全部 6 个数据列（含类型/字号/粗，源码级）",
+      logicCs.IndexOf("for (int c = 0; c < 6; c++)") >= 0, "diy swap 6 cols");
     Check("DIY 类型下拉非 Flat 渲染（修复下拉/单元格黑块，源码级）",
       mainCs.IndexOf("FlatStyle = FlatStyle.Popup });") >= 0 &&
       mainCs.IndexOf("FlatStyle = FlatStyle.Flat }") < 0, "diy combo popup");

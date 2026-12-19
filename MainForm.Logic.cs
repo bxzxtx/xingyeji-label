@@ -1307,6 +1307,13 @@ namespace XingYeJiLabel
       p.name = edited.name; p.t = edited.t; p.storage = edited.storage;
       p.group = edited.group; p.by = edited.by;
       p.shelf = edited.shelf; p.unit = edited.unit; p.qty = edited.qty;
+      // DIY 字段必须一并回写：此前只拷基础字段，编辑 DIY 预设保存后 diyItems/样式全被丢弃，
+      // 表现为「第一次新增能保存，之后再编辑保存一直是新增时的旧值」
+      p.diyItems = edited.diyItems;
+      p.diyCenter = edited.diyCenter;
+      p.diyVert = edited.diyVert;
+      p.diyBold = edited.diyBold;
+      p.diyMm = edited.diyMm;
       lastPresetId = "";
       RefreshPresetList(); BindEditor(); RefreshPreview(); Save();
     }
@@ -1558,8 +1565,8 @@ namespace XingYeJiLabel
       MaximizeBox = false; MinimizeBox = false;
       AutoScaleMode = AutoScaleMode.Font;
       Font = new Font("Microsoft YaHei UI", 9F);
-      ClientSize = new Size(520, 640);
-      MinimumSize = new Size(500, 560);
+      ClientSize = new Size(620, 640);
+      MinimumSize = new Size(600, 560);
 
       TableLayoutPanel t = new TableLayoutPanel();
       t.Dock = DockStyle.Top;
@@ -1636,7 +1643,7 @@ namespace XingYeJiLabel
       // DIY 真自由条目编辑器：字段名/值/行尾文字都可改，可增删与排序；样式全局设置
       TableLayoutPanel diyEditor = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0), ColumnCount = 1 };
       Label diyTip = new Label { Dock = DockStyle.Top, Height = 18, ForeColor = Color.DimGray, AutoEllipsis = true,
-        Text = "类型：行 = 字段名：值＋行尾文字；段落 = 整行自由文字（无冒号）；↑↓ 排序，× 删除" };
+        Text = "行 = 字段名：值＋行尾文字；段落 = 整行自由文字（无冒号）；↑↓ 排序，× 删除；字号/粗 = 单条目排版" };
       diyGrid = new DataGridView();
       diyGrid.Dock = DockStyle.Top;
       diyGrid.Height = 132;
@@ -1650,14 +1657,22 @@ namespace XingYeJiLabel
       diyGrid.RowTemplate.Height = 26;
       diyGrid.SelectionMode = DataGridViewSelectionMode.CellSelect;
       diyGrid.Columns.Add("lb", "字段名");
-      diyGrid.Columns[0].Width = 96;
+      diyGrid.Columns[0].Width = 90;
       diyGrid.Columns.Add("vl", "值（留空=整行文字）");
       diyGrid.Columns[1].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
       diyGrid.Columns.Add("tl", "行尾");
-      diyGrid.Columns[2].Width = 64;
-      DataGridViewButtonColumn cUp = new DataGridViewButtonColumn { Width = 34, FlatStyle = FlatStyle.Popup };
-      DataGridViewButtonColumn cDown = new DataGridViewButtonColumn { Width = 34, FlatStyle = FlatStyle.Popup };
-      DataGridViewButtonColumn cDel = new DataGridViewButtonColumn { Width = 34, FlatStyle = FlatStyle.Popup };
+      diyGrid.Columns[2].Width = 60;
+      // 单条目排版：字号mm（留空/0=跟随全局或排版）与加粗，与右侧「编辑标签」面板一致
+      DataGridViewTextBoxColumn cMm = new DataGridViewTextBoxColumn();
+      cMm.HeaderText = "字号mm"; cMm.Width = 56;
+      cMm.ToolTipText = "留空或 0 = 跟随下方全局字号；填写则本条目单独生效";
+      diyGrid.Columns.Add(cMm);
+      DataGridViewCheckBoxColumn cBold = new DataGridViewCheckBoxColumn();
+      cBold.HeaderText = "粗"; cBold.Width = 34;
+      diyGrid.Columns.Add(cBold);
+      DataGridViewButtonColumn cUp = new DataGridViewButtonColumn { Width = 30, FlatStyle = FlatStyle.Popup };
+      DataGridViewButtonColumn cDown = new DataGridViewButtonColumn { Width = 30, FlatStyle = FlatStyle.Popup };
+      DataGridViewButtonColumn cDel = new DataGridViewButtonColumn { Width = 30, FlatStyle = FlatStyle.Popup };
       diyGrid.Columns.Add(cUp); diyGrid.Columns.Add(cDown); diyGrid.Columns.Add(cDel);
       cUp.Name = "up"; cUp.HeaderText = "↑"; cUp.Text = "↑"; cUp.UseColumnTextForButtonValue = true;
       cDown.Name = "down"; cDown.HeaderText = "↓"; cDown.Text = "↓"; cDown.UseColumnTextForButtonValue = true;
@@ -1670,7 +1685,7 @@ namespace XingYeJiLabel
       diyKindTbl.Rows.Add("行", "row");
       diyKindTbl.Rows.Add("段落", "para");
       DataGridViewComboBoxColumn cKind = new DataGridViewComboBoxColumn();
-      cKind.Name = "Kind"; cKind.HeaderText = "类型"; cKind.Width = 56;
+      cKind.Name = "Kind"; cKind.HeaderText = "类型"; cKind.Width = 52;
       cKind.DataSource = diyKindTbl; cKind.DisplayMember = "cn"; cKind.ValueMember = "val";
       cKind.FlatStyle = FlatStyle.Popup;
       diyGrid.Columns.Insert(0, cKind);
@@ -1682,14 +1697,46 @@ namespace XingYeJiLabel
       diyGrid.CellClick += delegate(object s, DataGridViewCellEventArgs e)
       {
         if (e.RowIndex < 0) return;
-        if (e.ColumnIndex == 4 && e.RowIndex > 0) SwapDiyRows(e.RowIndex, e.RowIndex - 1);
-        else if (e.ColumnIndex == 5 && e.RowIndex < diyGrid.Rows.Count - 1) SwapDiyRows(e.RowIndex, e.RowIndex + 1);
-        else if (e.ColumnIndex == 6) { diyGrid.Rows.RemoveAt(e.RowIndex); UpdateDiyGridHeight(); }
+        if (e.ColumnIndex == 6 && e.RowIndex > 0) SwapDiyRows(e.RowIndex, e.RowIndex - 1);
+        else if (e.ColumnIndex == 7 && e.RowIndex < diyGrid.Rows.Count - 1) SwapDiyRows(e.RowIndex, e.RowIndex + 1);
+        else if (e.ColumnIndex == 8) { diyGrid.Rows.RemoveAt(e.RowIndex); UpdateDiyGridHeight(); }
       };
-      Button btnAddItem = new Button { Text = "+ 添加条目", Width = 96, Height = 26 };
+      // 条目预置库（参考网页版「积木式添加条目」）：分组 chips 点一下即加一行，免去手敲字段名
+      FlowLayoutPanel chips = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Margin = new Padding(0), Padding = new Padding(0, 2, 0, 2) };
+      Action<string, string, string, string> mkChip = delegate(string grp, string label, string val, string right)
+      {
+        Label g = new Label { Text = grp, AutoSize = true, ForeColor = Color.Gray, Margin = new Padding(4, 6, 0, 0), Font = new Font("Microsoft YaHei UI", 8F) };
+        chips.Controls.Add(g);
+        Button b = new Button { Text = "＋" + label, AutoSize = true, Margin = new Padding(1, 2, 1, 2) };
+        b.Click += delegate
+        {
+          diyGrid.EndEdit();
+          int idx = diyGrid.Rows.Add("row", label, val, right, "", false);
+          UpdateDiyGridHeight();
+          diyGrid.CurrentCell = diyGrid.Rows[idx].Cells[1];
+        };
+        chips.Controls.Add(b);
+      };
+      mkChip("基础", "生产日期", "", "");
+      mkChip("基础", "保质期", "", "");
+      mkChip("基础", "到期日期", "", "");
+      mkChip("基础", "储存方式", "", "");
+      mkChip("基础", "填写人", "", "");
+      mkChip("开封", "开封日期", "", "");
+      mkChip("开封", "开封保质期", "15", "");
+      mkChip("开封", "原始生产日期", "", "");
+      mkChip("自由", "净含量", "", "");
+      mkChip("自由", "批次号", "", "");
+      mkChip("自由", "产地", "", "");
+      mkChip("自由", "生产商", "", "");
+      mkChip("自由", "电话", "", "");
+      mkChip("行尾", "阴凉干燥", "", "阴凉干燥");
+      mkChip("行尾", "冷藏保存", "", "冷藏保存");
+      mkChip("行尾", "冷冻保存", "", "冷冻保存");
+      Button btnAddItem = new Button { Text = "+ 自定义条目", Width = 96, Height = 26 };
       btnAddItem.Click += delegate
       {
-        diyGrid.Rows.Add("row", "", "", "");
+        diyGrid.Rows.Add("row", "", "", "", "", false);
         UpdateDiyGridHeight();
         diyGrid.CurrentCell = diyGrid.Rows[diyGrid.Rows.Count - 1].Cells[1];
       };
@@ -1705,22 +1752,25 @@ namespace XingYeJiLabel
       diyOpts.Controls.Add(mmTip);
       diyOpts.Controls.Add(numDiyMm);
       diyEditor.Controls.Add(diyTip);
+      diyEditor.Controls.Add(chips);
       diyEditor.Controls.Add(diyGrid);
       diyEditor.Controls.Add(btnAddItem);
       diyEditor.Controls.Add(diyOpts);
-      diyEditor.RowCount = 4;
+      diyEditor.RowCount = 5;
       diyEditor.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+      diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
       diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
       diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
       diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
       diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
       diyEditorCtl = diyEditor;
 
-      // 回填（编辑已有 DIY 预设）
+      // 回填（编辑已有 DIY 预设）：含类型/字号/粗的完整 6 列
       if (p != null && p.diyItems != null)
         foreach (DiyRow dr in p.diyItems)
           diyGrid.Rows.Add(dr.kind == "para" ? "para" : "row",
-            dr.label == null ? "" : dr.label, dr.value == null ? "" : dr.value, dr.right == null ? "" : dr.right);
+            dr.label == null ? "" : dr.label, dr.value == null ? "" : dr.value, dr.right == null ? "" : dr.right,
+            dr.mm > 0 ? dr.mm.ToString() : "", dr.bold);
       UpdateDiyGridHeight();
       chkDiyCenter.Checked = p != null && p.diyCenter;
       chkDiyVert.Checked = p != null && p.diyVert;
@@ -1777,7 +1827,12 @@ namespace XingYeJiLabel
             string vl = Convert.ToString(row.Cells[2].Value == null ? "" : row.Cells[2].Value).Trim();
             string tl = Convert.ToString(row.Cells[3].Value == null ? "" : row.Cells[3].Value).Trim();
             if (lb.Length == 0 && vl.Length == 0 && tl.Length == 0) continue;
-            DiyRow dr = new DiyRow { label = lb, value = vl, right = tl, kind = kd == "para" ? "para" : "row" };
+            double mmd = 0;
+            double.TryParse(Convert.ToString(row.Cells[4].Value == null ? "" : row.Cells[4].Value).Trim(), out mmd);
+            if (mmd < 0) mmd = 0;
+            if (mmd > 20) mmd = 20;
+            bool bd = row.Cells[5].Value is bool && (bool)row.Cells[5].Value;
+            DiyRow dr = new DiyRow { label = lb, value = vl, right = tl, kind = kd == "para" ? "para" : "row", mm = mmd, bold = bd };
             result.diyItems.Add(dr);
           }
           result.diyCenter = chkDiyCenter.Checked;
@@ -1842,7 +1897,7 @@ namespace XingYeJiLabel
       ShowRow(storageLbl, storage, !diy);
       ShowRow(qtyLbl, qty, !diy);
       diyEditorCtl.Visible = diy;
-      if (diy && diyGrid.Rows.Count == 0) { diyGrid.Rows.Add("row", "", "", ""); UpdateDiyGridHeight(); }
+      if (diy && diyGrid.Rows.Count == 0) { diyGrid.Rows.Add("row", "", "", "", "", false); UpdateDiyGridHeight(); }
       RecalcAutoExpiry();
     }
 
@@ -1859,13 +1914,15 @@ namespace XingYeJiLabel
     private void SwapDiyRows(int i, int j)
     {
       if (i < 0 || j < 0 || i >= diyGrid.Rows.Count || j >= diyGrid.Rows.Count) return;
-      for (int c = 0; c < 3; c++)
+      // 前 6 列都是数据列（类型/字段名/值/行尾/字号/粗），必须整体交换；
+      // 此前只交换 3 列，加类型列后 ↑↓ 会把类型与内容错位
+      for (int c = 0; c < 6; c++)
       {
         object tmp = diyGrid.Rows[i].Cells[c].Value;
         diyGrid.Rows[i].Cells[c].Value = diyGrid.Rows[j].Cells[c].Value;
         diyGrid.Rows[j].Cells[c].Value = tmp;
       }
-      diyGrid.CurrentCell = diyGrid.Rows[j].Cells[0];
+      diyGrid.CurrentCell = diyGrid.Rows[j].Cells[1];
     }
 
     private static void ShowRow(Control lbl, Control ctl, bool visible)
