@@ -1068,13 +1068,28 @@ namespace XingYeJiLabel
       }
     }
 
+    // DIY 预设是否已存有条目（有才允许入队/入清单；引擎 BuildPreset → BuildDiy 按预设条目渲染）
+    private static bool DiyHasItems(Preset p)
+    {
+      if (p.diyItems == null) return false;
+      foreach (DiyRow r in p.diyItems)
+      {
+        if (r == null) continue;
+        string lb = r.label == null ? "" : r.label.Trim();
+        string vl = r.value == null ? "" : r.value.Trim();
+        string tl = r.right == null ? "" : r.right.Trim();
+        if (lb.Length > 0 || vl.Length > 0 || tl.Length > 0) return true;
+      }
+      return false;
+    }
+
     private void AddSelectedPresetToQueue()
     {
       if (lstPresets.SelectedIndex < 0 || lstPresets.SelectedIndex >= visiblePresets.Count) return;
       Preset p = visiblePresets[lstPresets.SelectedIndex];
-      if (p.t == "diy")
+      if (p.t == "diy" && !DiyHasItems(p))
       {
-        MessageBox.Show("DIY 空白标签请先在右侧编辑区填写内容（自由填写 → DIY 自定义行），\n再用「+ 加入队列」加入。", "提示",
+        MessageBox.Show("该 DIY 预设还没有条目：请点「编辑」补充自定义条目后再入队；\n或先在右侧编辑区（自由填写 → DIY 自定义行）填写内容，用「+ 加入队列」加入。", "提示",
           MessageBoxButtons.OK, MessageBoxIcon.Information);
         return;
       }
@@ -1100,7 +1115,7 @@ namespace XingYeJiLabel
 
     private void AddSelectedPresetByObject(Preset p)
     {
-      if (p.t == "diy") return;   // DIY 空白标签不入队
+      if (p.t == "diy" && !DiyHasItems(p)) return;   // 无条目的 DIY 空白标签不入队，有条目照常入队
       AddQueueItem(MakeQueueItem(p, DefaultValuesFor(p), p.qty));
     }
 
@@ -1113,7 +1128,7 @@ namespace XingYeJiLabel
       {
         if (!it.on) continue;
         Preset p = LabelBuilder.FindPresetByName(d, it.name);
-        if (p == null || p.t == "diy") continue;
+        if (p == null || (p.t == "diy" && !DiyHasItems(p))) continue;   // 无条目 DIY 跳过，有条目照常入清单
         AddQueueItem(MakeQueueItem(p, DefaultValuesFor(p), it.qty));
         added++;
       }

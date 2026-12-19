@@ -478,9 +478,11 @@ internal static class Verify
       logicCs.IndexOf("if (f == 3 && p.t != \"diy\") continue;") >= 0 &&
       logicCs.IndexOf("p.group != gf") >= 0 && logicCs.IndexOf("BindGroupFilter();") >= 0 &&
       mainCs.IndexOf("AddTypeChip(\"DIY\", 3)") >= 0, "group filter");
-    Check("DIY 标签不入队（源码级）",
-      logicCs.IndexOf("if (p.t == \"diy\") return;   // DIY 空白标签不入队") >= 0 &&
-      logicCs.IndexOf("p == null || p.t == \"diy\") continue;") >= 0, "diy no queue");
+    Check("DIY 预设有条目可入队、无条目拦截（源码级）",
+      logicCs.IndexOf("private static bool DiyHasItems(Preset p)") >= 0 &&
+      logicCs.IndexOf("if (p.t == \"diy\" && !DiyHasItems(p)) return;   // 无条目的 DIY 空白标签不入队，有条目照常入队") >= 0 &&
+      logicCs.IndexOf("p == null || (p.t == \"diy\" && !DiyHasItems(p))) continue;") >= 0 &&
+      logicCs.IndexOf("if (p.t == \"diy\" && !DiyHasItems(p))") >= 0, "diy queue with items");
     Check("默认值带单位：DefaultValuesFor 用 ShelfText/AddSpan（源码级）",
       logicCs.IndexOf("DateUtil.ShelfText(p.shelf, p.unit)") >= 1 &&
       logicCs.IndexOf("DateUtil.AddSpan(today, p.shelf, p.unit)") >= 1, "unit defaults");

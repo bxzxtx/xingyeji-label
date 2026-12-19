@@ -44,6 +44,18 @@ try:
         fails.append('case2: 期望变红但 VERIFY OK')
     else:
         print('case2 变红 OK (diy combo popup)')
+    restore()
+
+    # 3) 入队守卫改回无条件拦 DIY → diy queue 断言应变红
+    s = open(logic, encoding='utf-8').read()
+    s = s.replace('if (p.t == "diy" && !DiyHasItems(p)) return;   // 无条目的 DIY 空白标签不入队，有条目照常入队',
+                  'if (p.t == "diy") return;   // DIY 空白标签不入队')
+    open(logic, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case3: 期望变红但 VERIFY OK')
+    else:
+        print('case3 变红 OK (diy queue with items)')
 finally:
     restore()
     for f in (logic_bak, main_bak):
