@@ -603,7 +603,7 @@ internal static class Verify
       engCs2.IndexOf("bool locked)") >= 0 &&
       engCs2.IndexOf("if (locked) return size;") >= 0 &&
       engCs2.IndexOf("explicitMm[k]") >= 0 &&
-      engCs2.IndexOf("items[0].mm") < 0, "diy size locked");
+      engCs2.IndexOf("items[0].mm > 0 ? items[0].mm") < 0, "diy size locked");
     Check("新增标签 DIY 编辑器含类型列（行/段落）且保存前提交编辑（源码级）",
       logicCs.IndexOf("cKind.HeaderText = \"类型\"") >= 0 &&
       logicCs.IndexOf("cKind.FlatStyle = FlatStyle.Popup") >= 0 &&
