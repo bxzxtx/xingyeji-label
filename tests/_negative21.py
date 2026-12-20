@@ -147,6 +147,17 @@ try:
     else:
         print('case10 变红 OK (diy per-row font size)')
     restore()
+    # 11) 列表批量更新摘掉（lstPresets.BeginUpdate → 无）→ 流畅性断言应变红
+    s = open(logic, encoding='utf-8').read()
+    s = s.replace('lstPresets.BeginUpdate();\n      lstPresets.Items.Clear();',
+                  '// negative21: no batch update\n      lstPresets.Items.Clear();')
+    open(logic, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case11: 期望变红但 VERIFY OK')
+    else:
+        print('case11 变红 OK (ui batch update)')
+    restore()
 finally:
     restore()
     for f in (logic_bak, main_bak, store_bak, eng_bak):
@@ -160,4 +171,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：10 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：11 个 case 全部证明会变红，还原后复绿')

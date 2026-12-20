@@ -110,6 +110,10 @@ namespace XingYeJiLabel
       ApplyLock();   // 默认锁定编辑，解锁入口在顶部「编辑」菜单
       RefreshPreview();
       Theme.Apply(this);   // 轻量现代主题：全部控件构建完成后统一套用（零依赖、不影响业务逻辑）
+      // 分隔条初始位置必须放在 Load（句柄已建、首帧绘制之前）完成。
+      // 原实现在 OnShown 里 BeginInvoke 改 3 个 SplitterDistance：窗口先按默认位置显示一次，
+      // 再连续重排三次，肉眼就是「翻书式」连闪。Load 阶段完成则首帧即最终布局。
+      Load += delegate { ApplySplitterLayout(); };
     }
 
     // 顶部工具条：打印机放在第一眼就能看见的位置，不再藏进「排版设置」里。
@@ -774,10 +778,12 @@ namespace XingYeJiLabel
       presetStack.Controls.Add(hint);
 
       panelPreset.Controls.Add(presetStack);
-      txtProdDate.TextChanged += delegate { RecalcExpiry(); SyncMirrors(); };
-      txtShelf.TextChanged += delegate { RecalcExpiry(); SyncMirrors(); };
-      txtOpenDate.TextChanged += delegate { RecalcOpenExpiry(); SyncMirrors(); };
-      txtOpenShelf.TextChanged += delegate { RecalcOpenExpiry(); SyncMirrors(); };
+      // 这 4 个字段已在 WireEditorChanges 的 editFields 里注册过 SyncMirrors，
+      // 此处不再重复注册（原来每敲一个字符会跑两次镜像同步 + 两次全树 Find）。
+      txtProdDate.TextChanged += delegate { RecalcExpiry(); };
+      txtShelf.TextChanged += delegate { RecalcExpiry(); };
+      txtOpenDate.TextChanged += delegate { RecalcOpenExpiry(); };
+      txtOpenShelf.TextChanged += delegate { RecalcOpenExpiry(); };
 
       // ---- 自由填写 ----
       panelFree = new Panel();

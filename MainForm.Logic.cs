@@ -20,8 +20,7 @@ namespace XingYeJiLabel
       BindEditor();
       BindLayout();
       RefreshPresetList();
-      RefreshLists();
-      RefreshListItems();
+      RefreshLists();   // 内部已调 RefreshListItems（updating=true 时直接 return）
       RefreshHistory();
       RefreshQueue();
       RefreshDiyGrid();
@@ -187,14 +186,25 @@ namespace XingYeJiLabel
       if (panelOpenFields != null) panelOpenFields.Visible = open;
     }
 
+    // 镜像控件引用缓存：原实现每次 TextChanged 都做 3 次 Controls.Find(..., true) 递归全树搜索
+    // （窗体数百控件），且 4 个日期/保质期字段还重复注册了 SyncMirrors——每敲一个字符要跑
+    // 6 次全树查找。改为首次查找后缓存，且值未变化时不写 Text（避免无谓重绘）。
+    private TextBox mirrorTitle, mirrorStorage, mirrorBy;
+
     private void SyncMirrors()
     {
-      Control[] all = this.Controls.Find("txtTitleMirror", true);
-      if (all.Length > 0) all[0].Text = txtTitle.Text;
-      all = this.Controls.Find("txtStorageMirror", true);
-      if (all.Length > 0) all[0].Text = txtStorage.Text;
-      all = this.Controls.Find("txtByMirror", true);
-      if (all.Length > 0) all[0].Text = txtBy.Text;
+      if (mirrorTitle == null || mirrorStorage == null || mirrorBy == null)
+      {
+        Control[] all = Controls.Find("txtTitleMirror", true);
+        if (all.Length > 0) mirrorTitle = all[0] as TextBox;
+        all = Controls.Find("txtStorageMirror", true);
+        if (all.Length > 0) mirrorStorage = all[0] as TextBox;
+        all = Controls.Find("txtByMirror", true);
+        if (all.Length > 0) mirrorBy = all[0] as TextBox;
+      }
+      if (mirrorTitle != null && mirrorTitle.Text != txtTitle.Text) mirrorTitle.Text = txtTitle.Text;
+      if (mirrorStorage != null && mirrorStorage.Text != txtStorage.Text) mirrorStorage.Text = txtStorage.Text;
+      if (mirrorBy != null && mirrorBy.Text != txtBy.Text) mirrorBy.Text = txtBy.Text;
     }
 
     private void ApplyMode()
@@ -642,6 +652,8 @@ namespace XingYeJiLabel
       updating = true;
       BindGroupFilter();
       visiblePresets = FilteredPresets();
+      // BeginUpdate：否则每 Add 一项就重绘一次，预设多时肉眼可见「一页页翻」的闪烁
+      lstPresets.BeginUpdate();
       lstPresets.Items.Clear();
       foreach (Preset p in visiblePresets)
         lstPresets.Items.Add(p.name);   // 条目内容由 DrawPresetItem 自绘（两行卡片）
@@ -649,6 +661,7 @@ namespace XingYeJiLabel
       for (int i = 0; i < visiblePresets.Count; i++)
         if (visiblePresets[i].id == d.activePresetId) { sel = i; break; }
       if (sel >= 0) lstPresets.SelectedIndex = sel;
+      lstPresets.EndUpdate();
       lblPresetCount.Text = "显示 " + visiblePresets.Count + " / 共 " + d.presets.Count + " 个预设（双击加入队列）";
       updating = prevUpdating;
     }
@@ -716,6 +729,7 @@ namespace XingYeJiLabel
     {
       bool prevUpdating = updating;
       updating = true;
+      lstLists.BeginUpdate();
       lstLists.Items.Clear();
       foreach (LabelList l in d.lists) lstLists.Items.Add(l.name);
       int sel = -1;
@@ -726,6 +740,7 @@ namespace XingYeJiLabel
         lstLists.SelectedIndex = sel;
         d.activeListId = d.lists[sel].id;
       }
+      lstLists.EndUpdate();
       updating = prevUpdating;
       RefreshListItems();
     }
@@ -736,32 +751,33 @@ namespace XingYeJiLabel
       LabelList l = ActiveList();
       bool prevUpdating = updating;
       updating = true;
+      dgvListItems.SuspendLayout();
       dgvListItems.Rows.Clear();
       if (l != null)
         foreach (ListItem it in l.items)
           dgvListItems.Rows.Add(new object[] { it.on ? "✓" : "", it.name, it.qty });
+      dgvListItems.ResumeLayout(false);
       updating = prevUpdating;
     }
 
     private void RefreshHistory()
     {
+      lstHistory.BeginUpdate();
       lstHistory.Items.Clear();
       foreach (HistoryEntry h in d.history)
         lstHistory.Items.Add(h.time + "  " + h.name + "  ×" + h.qty);
+      lstHistory.EndUpdate();
     }
 
     private void RefreshQueue()
     {
-      RefreshQueue(false);
-    }
-
-    private void RefreshQueue(bool rebuild)
-    {
       bool prevUpdating = updating;
       updating = true;
+      dgvQueue.SuspendLayout();
       dgvQueue.Rows.Clear();
       foreach (QueueItem q in d.queue)
         dgvQueue.Rows.Add(new object[] { q.name, "−", q.qty, "+", "×" });
+      dgvQueue.ResumeLayout(false);
       updating = prevUpdating;
       UpdateQueueTotals();
     }
@@ -781,10 +797,12 @@ namespace XingYeJiLabel
       if (dgvDiy == null) return;
       bool prevUpdating = updating;
       updating = true;
+      dgvDiy.SuspendLayout();
       dgvDiy.Rows.Clear();
       foreach (DiyRow r in d.draft.diyRows)
         dgvDiy.Rows.Add(new object[] { r.kind, r.label, r.value, r.right,
           r.mm > 0 ? (object)r.mm.ToString("0.0") : "", r.bold, r.id });
+      dgvDiy.ResumeLayout(false);
       updating = prevUpdating;
     }
 
@@ -868,12 +886,7 @@ namespace XingYeJiLabel
 
       LayoutPreviewBox();
 
-      string modeName = d.mode == "free" ? "自由填写" : "预设标签";
-      string who = d.mode == "free"
-        ? (d.draft.freeLayout == "diy" ? (d.draft.diyTitle == null || d.draft.diyTitle.Trim().Length == 0 ? "DIY 标签" : d.draft.diyTitle.Trim()) : (d.draft.name == null || d.draft.name.Trim().Length == 0 ? "未命名" : d.draft.name.Trim()))
-        : (d.presetState.title == null || d.presetState.title.Trim().Length == 0 ? "未选择预设" : d.presetState.title.Trim());
-      int pct = (int)Math.Round(previewZoom * 100);
-      lblPreviewNote.Text = who + " · " + modeName + " · " + d.layout.paperW.ToString("0") + "×" + d.layout.paperH.ToString("0") + "mm · " + pct + "%";
+      lblPreviewNote.Text = PreviewNoteText(d.layout.paperW, d.layout.paperH);
     }
 
     private void LayoutPreviewBox()
@@ -934,51 +947,66 @@ namespace XingYeJiLabel
     private void RefreshPreviewNoteOnly()
     {
       if (currentJob == null) { RefreshPreview(); return; }
+      lblPreviewNote.Text = PreviewNoteText(currentJob.paperW, currentJob.paperH);
+    }
+
+    // 预览状态栏文字：原 RefreshPreview / RefreshPreviewNoteOnly 各写一份完全相同逻辑，
+    // 抽取为单一实现，避免以后改一处漏一处。
+    private string PreviewNoteText(double paperW, double paperH)
+    {
       string modeName = d.mode == "free" ? "自由填写" : "预设标签";
       string who = d.mode == "free"
         ? (d.draft.freeLayout == "diy" ? (d.draft.diyTitle == null || d.draft.diyTitle.Trim().Length == 0 ? "DIY 标签" : d.draft.diyTitle.Trim()) : (d.draft.name == null || d.draft.name.Trim().Length == 0 ? "未命名" : d.draft.name.Trim()))
         : (d.presetState.title == null || d.presetState.title.Trim().Length == 0 ? "未选择预设" : d.presetState.title.Trim());
-      int pct = (int)Math.Round(previewZoom * 100);
-      lblPreviewNote.Text = who + " · " + modeName + " · " + currentJob.paperW.ToString("0") + "×" + currentJob.paperH.ToString("0") + "mm · " + pct + "%";
+      return who + " · " + modeName + " · " + paperW.ToString("0") + "×" + paperH.ToString("0") +
+        "mm · " + ((int)Math.Round(previewZoom * 100)) + "%";
     }
 
-    protected override void OnShown(EventArgs e)
+    // 由 MainForm 构造函数挂到 Load：句柄已创建、首帧绘制之前一次性定好分隔条，
+    // 避免原先 OnShown+BeginInvoke 造成的「先按默认位置显示→再连改三次」翻书式闪烁。
+    private void ApplySplitterLayout()
     {
-      base.OnShown(e);
-      BeginInvoke(new Action(delegate
+      try
       {
-        try
+        // 先挂起布局：三个 SplitterDistance 连续赋值只触发一次最终重排
+        outerSplit.SuspendLayout();
+        rightSplit.SuspendLayout();
+        previewSplit.SuspendLayout();
+        if (outerSplit.Width > outerSplit.Panel2MinSize + 240)
         {
-          if (outerSplit.Width > outerSplit.Panel2MinSize + 240)
-          {
-            outerSplit.Panel1MinSize = 260;
-            outerSplit.Panel2MinSize = 560;
-            // 左栏默认约 290px，右半（中栏+右栏）占其余
-            outerSplit.SplitterDistance = Math.Min(290, outerSplit.Width - outerSplit.Panel2MinSize);
-          }
-          if (rightSplit.Width > rightSplit.Panel2MinSize + 260)
-          {
-            rightSplit.Panel1MinSize = 260;
-            rightSplit.Panel2MinSize = 320;
-            // 右栏（打印预览）默认约 420px，多余宽度留给中间队列区
-            int wantRight = Math.Min(420, rightSplit.Width - rightSplit.Panel1MinSize - rightSplit.SplitterWidth);
-            rightSplit.SplitterDistance = Math.Max(rightSplit.Panel1MinSize, rightSplit.Width - wantRight);
-          }
-          if (previewSplit.Height > 320)
-          {
-            previewSplit.Panel1MinSize = 180;
-            previewSplit.Panel2MinSize = 360;
-            // 预览占上方约 38%，给编辑区留足空间
-            int want = (int)(previewSplit.Height * 0.38);
-            int min = previewSplit.Panel1MinSize;
-            int max = previewSplit.Height - previewSplit.Panel2MinSize;
-            if (want < min) want = min;
-            if (want > max) want = max;
-            previewSplit.SplitterDistance = want;
-          }
+          outerSplit.Panel1MinSize = 260;
+          outerSplit.Panel2MinSize = 560;
+          // 左栏默认约 290px，右半（中栏+右栏）占其余
+          outerSplit.SplitterDistance = Math.Min(290, outerSplit.Width - outerSplit.Panel2MinSize);
         }
-        catch { }
-      }));
+        if (rightSplit.Width > rightSplit.Panel2MinSize + 260)
+        {
+          rightSplit.Panel1MinSize = 260;
+          rightSplit.Panel2MinSize = 320;
+          // 右栏（打印预览）默认约 420px，多余宽度留给中间队列区
+          int wantRight = Math.Min(420, rightSplit.Width - rightSplit.Panel1MinSize - rightSplit.SplitterWidth);
+          rightSplit.SplitterDistance = Math.Max(rightSplit.Panel1MinSize, rightSplit.Width - wantRight);
+        }
+        if (previewSplit.Height > 320)
+        {
+          previewSplit.Panel1MinSize = 180;
+          previewSplit.Panel2MinSize = 360;
+          // 预览占上方约 38%，给编辑区留足空间
+          int want = (int)(previewSplit.Height * 0.38);
+          int min = previewSplit.Panel1MinSize;
+          int max = previewSplit.Height - previewSplit.Panel2MinSize;
+          if (want < min) want = min;
+          if (want > max) want = max;
+          previewSplit.SplitterDistance = want;
+        }
+      }
+      catch { }
+      finally
+      {
+        previewSplit.ResumeLayout(false);
+        rightSplit.ResumeLayout(false);
+        outerSplit.ResumeLayout(false);
+      }
     }
 
     private void ShowDotPreview()
@@ -1574,6 +1602,9 @@ namespace XingYeJiLabel
 
     private PresetEditForm(Preset p)
     {
+      // 整个构造期挂起布局：此窗体有 11 行 TLP + 嵌套条目编辑器 + 16 个 chips 按钮，
+      // 逐个 Controls.Add 时若实时布局，会产生上百次 preferred-size 测量（用户感知为「要等好久才弹出」）。
+      SuspendLayout();
       Text = p == null ? "新增标签" : "编辑标签";
       StartPosition = FormStartPosition.CenterParent;
       FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -1846,11 +1877,13 @@ namespace XingYeJiLabel
       diyEditorCtl = diyEditor;
 
       // 回填（编辑已有 DIY 预设）：含类型/字号/粗的完整 6 列
+      diyGrid.SuspendLayout();
       if (p != null && p.diyItems != null)
         foreach (DiyRow dr in p.diyItems)
           diyGrid.Rows.Add(dr.kind == "para" ? "para" : "row",
             dr.label == null ? "" : dr.label, dr.value == null ? "" : dr.value, dr.right == null ? "" : dr.right,
             dr.mm > 0 ? dr.mm.ToString() : "", dr.bold);
+      diyGrid.ResumeLayout(false);
       UpdateDiyGridHeight();
       chkDiyCenter.Checked = p != null && p.diyCenter;
       chkDiyVert.Checked = p != null && p.diyVert;
@@ -1945,6 +1978,7 @@ namespace XingYeJiLabel
         if (preferred > maxH) preferred = maxH;
         this.ClientSize = new Size(this.ClientSize.Width, preferred);
       };
+      ResumeLayout(false);   // 构造期所有控件一次性布局，首帧直接呈现最终界面
     }
 
     private void RecalcAutoExpiry()
@@ -2560,8 +2594,8 @@ namespace XingYeJiLabel
         string tag = p == null ? "" : (p.t == "open" ? "开封" : (p.t == "diy" ? "DIY" : "生产"));
         int typeW = PresetTypeColWidth(r.Height);
         int barW = Math.Max(2, (int)(3f * r.Height / 24f));
-        using (SolidBrush bar = new SolidBrush(typeColor))
-          e.Graphics.FillRectangle(bar, r.X, r.Y, barW, r.Height);
+        using (SolidBrush typeBar = new SolidBrush(typeColor))
+          e.Graphics.FillRectangle(typeBar, r.X, r.Y, barW, r.Height);
         using (Pen line = new Pen(Theme.GridLine))
         {
           e.Graphics.DrawLine(line, r.X, r.Bottom - 1, r.Right - 1, r.Bottom - 1);

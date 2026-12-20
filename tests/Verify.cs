@@ -711,6 +711,17 @@ internal static class Verify
       logicCs.IndexOf("presetHead.Paint +=") >= 0 &&
       logicCs.IndexOf("new Pen(Theme.GridLine)") >= 0 &&
       logicCs.IndexOf("lstPresets.ItemHeight = 24;") >= 0, "list edit grid");
+    Check("界面流畅性：分隔条 Load 一次性布局 + 列表批量更新 + 镜像控件缓存 + 预览说明去重（源码级）",
+      mainCs.IndexOf("Load += delegate { ApplySplitterLayout(); };") >= 0 &&
+      logicCs.IndexOf("private void ApplySplitterLayout()") >= 0 &&
+      logicCs.IndexOf("BeginInvoke(new Action") < 0 &&
+      logicCs.IndexOf("lstPresets.BeginUpdate();") >= 0 &&
+      logicCs.IndexOf("lstPresets.EndUpdate();") >= 0 &&
+      logicCs.IndexOf("dgvQueue.SuspendLayout();") >= 0 &&
+      logicCs.IndexOf("private TextBox mirrorTitle, mirrorStorage, mirrorBy;") >= 0 &&
+      logicCs.IndexOf("private string PreviewNoteText(double paperW, double paperH)") >= 0 &&
+      Count(logicCs, "string modeName = d.mode == \"free\"") == 1 &&
+      mainCs.IndexOf("txtProdDate.TextChanged += delegate { RecalcExpiry(); };") >= 0, "ui流畅性");
     Check("排版默认值与网页版截图一致：正文3.0 / 粗细500 / 横线分隔符",
       Math.Abs(new LayoutSettings().rowMm - 3.0) < 0.01 &&
       new LayoutSettings().rowWeight == 500 && new LayoutSettings().dateSep == "-" &&
