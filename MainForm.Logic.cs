@@ -1623,6 +1623,10 @@ namespace XingYeJiLabel
       t.Padding = new Padding(14, 14, 14, 8);
       t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 108));
       t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+      // 主表构造期挂起自己的布局：窗体级 SuspendLayout 管不到子容器，
+      // 否则每个 Controls.Add / 行隐藏切换都会让主表全量重排——而它嵌套的
+      // 条目编辑器里有 DataGridView，其 preferred-size 测量极贵（秒级卡顿的元凶）
+      t.SuspendLayout();
 
       name = new TextBox { Dock = DockStyle.Fill };
       group = new TextBox { Dock = DockStyle.Fill };
@@ -1689,10 +1693,14 @@ namespace XingYeJiLabel
 
       // DIY 真自由条目编辑器：字段名/值/行尾文字都可改，可增删与排序；样式全局设置
       TableLayoutPanel diyEditor = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0), ColumnCount = 1 };
+      diyEditor.SuspendLayout();   // 嵌套表构造期同样挂起，理由同主表
       Label diyTip = new Label { Dock = DockStyle.Top, Height = 36, ForeColor = Color.DimGray, AutoEllipsis = true,
         Text = "行 = 字段名：值＋行尾文字；段落 = 整行自由文字；↑↓ 排序，× 删除\n日期行双击值选日期；保质期双击改数字＋单位；储存方式下拉选；到期日期自动计算" };
       diyGrid = new DataGridView();
-      diyGrid.Dock = DockStyle.Top;
+      // Dock=Fill + 所在 TLP 行为 Absolute：TLP 不再反复测量网格的 preferred size
+      //（DataGridView 的测量要把全部行列尺寸算一遍，是 WinForms 里最贵的布局操作之一；
+      // 高度由 UpdateDiyGridHeight 手动管理，绝对行完全等价且布局成本从 O(次数×全网格) 降为 O(1)）
+      diyGrid.Dock = DockStyle.Fill;
       diyGrid.Height = 132;
       diyGrid.BackgroundColor = Color.White;
       diyGrid.BorderStyle = BorderStyle.FixedSingle;
@@ -1871,7 +1879,7 @@ namespace XingYeJiLabel
       diyEditor.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
       diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
       diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-      diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+      diyEditor.RowStyles.Add(new RowStyle(SizeType.Absolute, 140));   // 网格行：绝对高度（UpdateDiyGridHeight 维护），TLP 不测量网格
       diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
       diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
       diyEditorCtl = diyEditor;
@@ -1972,12 +1980,16 @@ namespace XingYeJiLabel
 
       this.Load += delegate
       {
-        int preferred = t.PreferredSize.Height + bar.PreferredSize.Height + 48;
+        // t 是 AutoSize+Dock=Top，布局完成后 t.Height 就是内容高度；
+        // 不要用 t.PreferredSize——那会强制整棵嵌套树（含 DataGridView）再做一次全量测量
+        int preferred = t.Height + bar.PreferredSize.Height + 48;
         int maxH = (Screen.FromControl(this).WorkingArea.Height * 85) / 100;
         if (preferred < 420) preferred = 420;
         if (preferred > maxH) preferred = maxH;
         this.ClientSize = new Size(this.ClientSize.Width, preferred);
       };
+      t.ResumeLayout(false);          // 主表一次布局
+      diyEditor.ResumeLayout(false);  // 条目编辑器一次布局
       ResumeLayout(false);   // 构造期所有控件一次性布局，首帧直接呈现最终界面
     }
 
@@ -2024,6 +2036,10 @@ namespace XingYeJiLabel
       if (h < 64) h = 64;
       if (h > 260) h = 260;
       diyGrid.Height = h;
+      // 网格所在行是绝对行：同步行高，TLP 无需测量网格 preferred size
+      TableLayoutPanel ed = diyEditorCtl as TableLayoutPanel;
+      if (ed != null && ed.RowStyles.Count > 2 && ed.RowStyles[2].SizeType == SizeType.Absolute)
+        ed.RowStyles[2].Height = h + 8;
     }
 
     private void SwapDiyRows(int i, int j)

@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Reflection;
 using System.Windows.Forms;
 
 // 轻量现代主题：零依赖、无资源文件、无第三方 DLL，纯 WinForms 原生样式。
@@ -111,6 +112,14 @@ internal static class Theme
   internal static void StyleGrid(DataGridView g)
   {
     if (g == null) return;
+    // 双缓冲：DataGridView 默认不缓冲，行多时逐行重绘会"一页页翻"；反射设置（属性为 protected）
+    try
+    {
+      PropertyInfo db = typeof(Control).GetProperty("DoubleBuffered",
+        BindingFlags.Instance | BindingFlags.NonPublic);
+      if (db != null) db.SetValue(g, true, null);
+    }
+    catch { }
     g.BackgroundColor = Surface;
     g.GridColor = GridLine;
     g.BorderStyle = BorderStyle.None;

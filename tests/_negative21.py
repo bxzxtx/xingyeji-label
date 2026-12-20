@@ -158,6 +158,17 @@ try:
     else:
         print('case11 变红 OK (ui batch update)')
     restore()
+    # 12) 网格绝对行改回 AutoSize + 高度同步摘掉 → 「编辑预设提速」断言应变红
+    s = open(logic, encoding='utf-8').read()
+    s = s.replace('new RowStyle(SizeType.Absolute, 140)', 'new RowStyle(SizeType.AutoSize)')
+    s = s.replace('ed.RowStyles[2].Height = h + 8;', '// negative21: no absolute row sync')
+    open(logic, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case12: 期望变红但 VERIFY OK')
+    else:
+        print('case12 变红 OK (preset dialog layout speedup)')
+    restore()
 finally:
     restore()
     for f in (logic_bak, main_bak, store_bak, eng_bak):
@@ -171,4 +182,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：11 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：12 个 case 全部证明会变红，还原后复绿')

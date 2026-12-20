@@ -722,6 +722,15 @@ internal static class Verify
       logicCs.IndexOf("private string PreviewNoteText(double paperW, double paperH)") >= 0 &&
       Count(logicCs, "string modeName = d.mode == \"free\"") == 1 &&
       mainCs.IndexOf("txtProdDate.TextChanged += delegate { RecalcExpiry(); };") >= 0, "ui流畅性");
+    Check("编辑预设打开提速：主表/条目编辑器构造期挂起 + 网格绝对行不再被反复测量 + Load 用已布局高度（源码级）",
+      logicCs.IndexOf("t.SuspendLayout();") >= 0 &&
+      logicCs.IndexOf("diyEditor.SuspendLayout();") >= 0 &&
+      logicCs.IndexOf("t.ResumeLayout(false);") >= 0 &&
+      logicCs.IndexOf("diyEditor.ResumeLayout(false);") >= 0 &&
+      logicCs.IndexOf("new RowStyle(SizeType.Absolute, 140)") >= 0 &&
+      logicCs.IndexOf("ed.RowStyles[2].Height = h + 8;") >= 0 &&
+      logicCs.IndexOf("t.Height + bar.PreferredSize.Height + 48") >= 0 &&
+      logicCs.IndexOf("t.PreferredSize.Height") < 0, "diy编辑器提速");
     Check("排版默认值与网页版截图一致：正文3.0 / 粗细500 / 横线分隔符",
       Math.Abs(new LayoutSettings().rowMm - 3.0) < 0.01 &&
       new LayoutSettings().rowWeight == 500 && new LayoutSettings().dateSep == "-" &&
