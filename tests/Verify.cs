@@ -414,6 +414,22 @@ internal static class Verify
     Check("DataStore 读取并校验 dateSep（源码级）",
       storeCs.IndexOf("Json.Str(Json.Get(o, \"dateSep\"))") >= 0 &&
       storeCs.IndexOf("l.dateSep != \"-\"") >= 0, "dateSep persist");
+    // 真实往返：Json.Stringify → Json.Parse → DataStore.PresetFrom（反射私有方法）→ DIY 字段必须完整
+    Preset diyP = new Preset("p1", "往返测试", "diy", "", 7, "day", 1);
+    DiyRow dr = new DiyRow();
+    dr.label = "生产日期"; dr.value = "2026-12-20"; dr.kind = "row"; dr.bold = true; dr.mm = 3.5;
+    diyP.diyItems.Add(dr);
+    diyP.diyCenter = true; diyP.diyVert = true; diyP.diyBold = true; diyP.diyMm = 4.2;
+    object roundParsed = Json.Parse(Json.Stringify(diyP));
+    System.Reflection.MethodInfo pfrom = typeof(DataStore).GetMethod("PresetFrom",
+      System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+    Preset roundBack = (Preset)pfrom.Invoke(null, new object[] { roundParsed });
+    Check("DIY 字段持久化往返：Stringify→Parse→PresetFrom 不丢条目/排版",
+      roundBack.diyItems.Count == 1 && roundBack.diyItems[0].label == "生产日期" &&
+      roundBack.diyItems[0].value == "2026-12-20" && roundBack.diyItems[0].bold &&
+      Math.Abs(roundBack.diyItems[0].mm - 3.5) < 0.01 &&
+      roundBack.diyCenter && roundBack.diyVert && roundBack.diyBold &&
+      Math.Abs(roundBack.diyMm - 4.2) < 0.01, "roundtrip");
     Check("排版页有日期分隔符下拉（源码级）",
       mainCs.IndexOf("日期分隔符") >= 0 && mainCs.IndexOf("点（.）") >= 0, "dateSep combo");
     Check("拼音首字母推算（GB2312 区位）",

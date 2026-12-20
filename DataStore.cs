@@ -102,7 +102,34 @@ namespace XingYeJiLabel
       p.shelf = Json.Int(Json.Get(o, "shelf"), 7);
       p.unit = DateUtil.NormUnit(Json.Str(Json.Get(o, "unit")));
       p.qty = Json.Int(Json.Get(o, "qty"), 1);
+      // DIY 条目与排版：Json.Stringify 反射写入了这 5 个字段，读回必须对称，
+      // 否则关掉重开后 DIY 标签只剩名称（数据“丢失”其实是没读回来）
+      ReadDiyFields(p, o);
       return p;
+    }
+
+    // 同时用于 PresetFrom（本地数据/队列预设）与 ImportPresets（导入自有备份）
+    private static void ReadDiyFields(Preset p, object o)
+    {
+      p.diyCenter = Json.Bool(Json.Get(o, "diyCenter"), false);
+      p.diyVert = Json.Bool(Json.Get(o, "diyVert"), false);
+      p.diyBold = Json.Bool(Json.Get(o, "diyBold"), false);
+      p.diyMm = Json.Num(Json.Get(o, "diyMm"), 0);
+      System.Collections.IList arr = Json.AsList(Json.Get(o, "diyItems"));
+      if (arr != null)
+        foreach (object it in arr)
+        {
+          DiyRow r = new DiyRow();
+          r.id = Json.Str(Json.Get(it, "id"));
+          r.kind = Json.Str(Json.Get(it, "kind"));
+          if (r.kind.Length == 0) r.kind = "row";
+          r.label = Json.Str(Json.Get(it, "label"));
+          r.value = Json.Str(Json.Get(it, "value"));
+          r.right = Json.Str(Json.Get(it, "right"));
+          r.mm = Json.Num(Json.Get(it, "mm"), 0);
+          r.bold = Json.Bool(Json.Get(it, "bold"), false);
+          p.diyItems.Add(r);
+        }
     }
 
     private static LabelList ListFrom(object o)
@@ -396,6 +423,7 @@ namespace XingYeJiLabel
         p.by = Json.Str(Json.Get(src, "by"));
         p.qty = Json.Int(Json.Get(src, "qty"), 1);
         if (p.qty < 1) p.qty = 1;
+        ReadDiyFields(p, o);   // 自有备份/导出格式：带 diyItems 时一并恢复
         result.Add(p);
       }
       if (result.Count == 0) throw new Exception("没有读到有效的预设");

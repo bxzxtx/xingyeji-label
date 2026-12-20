@@ -6,8 +6,10 @@ import shutil, subprocess, sys, os
 root = r'E:\dayin\winforms-app'
 logic = os.path.join(root, 'MainForm.Logic.cs')
 main  = os.path.join(root, 'MainForm.cs')
+store = os.path.join(root, 'DataStore.cs')
 logic_bak = logic + '.ncbak'
 main_bak  = main + '.ncbak'
+store_bak = store + '.ncbak'
 
 def run_verify():
     p = subprocess.run(['powershell', '-ExecutionPolicy', 'Bypass', '-File',
@@ -18,9 +20,11 @@ def run_verify():
 def restore():
     shutil.copy(logic_bak, logic)
     shutil.copy(main_bak, main)
+    shutil.copy(store_bak, store)
 
 shutil.copy(logic, logic_bak)
 shutil.copy(main, main_bak)
+shutil.copy(store, store_bak)
 fails = []
 try:
     # 1) 对话框：去掉 EndEdit 与 kind 写入 → kind+commit 断言应变红
@@ -118,9 +122,19 @@ try:
     else:
         print('case8 变红 OK (list edit grid)')
     restore()
+    # 9) DIY 持久化读回摘掉（PresetFrom 不读 diyItems）→ 往返断言应变红
+    s = open(store, encoding='utf-8').read()
+    s = s.replace('ReadDiyFields(p, o);\n      return p;', '// negative21: diy fields not read\n      return p;')
+    open(store, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case9: 期望变红但 VERIFY OK')
+    else:
+        print('case9 变红 OK (diy persistence roundtrip)')
+    restore()
 finally:
     restore()
-    for f in (logic_bak, main_bak):
+    for f in (logic_bak, main_bak, store_bak):
         if os.path.exists(f):
             os.remove(f)
 
@@ -131,4 +145,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：8 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：9 个 case 全部证明会变红，还原后复绿')
