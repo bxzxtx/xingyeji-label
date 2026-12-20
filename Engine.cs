@@ -273,6 +273,14 @@ namespace XingYeJiLabel
     // 数值太长时逐级缩小字号，避免日期被截断
     private static double FitSize(string text, double size, double widthMm, string font, bool bold)
     {
+      return FitSize(text, size, widthMm, font, bold, false);
+    }
+
+    // locked=true：用户显式设了字号，严格按该字号渲染，不因文字长短偷偷缩小
+    // （超宽由段落换行/右对齐截断处理，字号是用户明确意图，必须保住）
+    private static double FitSize(string text, double size, double widthMm, string font, bool bold, bool locked)
+    {
+      if (locked) return size;
       double s = size;
       for (int i = 0; i < 40 && s > 1.6; i++)
       {
@@ -456,73 +464,104 @@ namespace XingYeJiLabel
       double top = 1.2;
       double availH = j.labelH - top - 0.6;
 
+      // 每条独立字号：0=跟随全局 diyMm，仍为 0 才用排版正文字号。
+      // 关键：不再用 items[0].mm 当全局字号——否则多条分别设字号时只有第一条生效。
+      // explicit[i] 记录「用户是否显式设了字号」，用于决定 FitSize 是否允许压缩。
+      bool[] explicitMm = new bool[items.Count];
+      for (int i = 0; i < items.Count; i++)
+      {
+        explicitMm[i] = items[i].mm > 0;
+        if (!explicitMm[i]) items[i].mm = L.rowMm;
+      }
+
       if (p.diyVert)
       {
-        // 垂直显示：每条一列，逐字从上到下，列序从右向左；列超高自动缩字号
-        double size = ((items[0].mm > 0 ? items[0].mm : L.rowMm)) * scale;
-        double chStep = size * 1.25;
-        double colW = size * 1.35;
+        // 垂直显示：每条一列，逐字从上到下，列序从右向左。
+        // 每列独立字号 → 列宽/字高按各列字号；仅当整列超出标签高度时才统一等比压缩（保住相对大小关系）。
+        double[] sz = new double[items.Count];
+        double[] cw = new double[items.Count];
         int maxLen = 1;
-        foreach (DiyRow r in items) maxLen = Math.Max(maxLen, DiyText(r).Length);
-        if (chStep * maxLen > availH)
+        double maxStep = 0;
+        for (int i = 0; i < items.Count; i++)
         {
-          size = Math.Max(1.4, availH / (maxLen * 1.25));
-          chStep = size * 1.25;
-          colW = size * 1.35;
+          sz[i] = items[i].mm * scale;
+          cw[i] = sz[i] * 1.35;
+          maxStep = Math.Max(maxStep, sz[i] * 1.25);
+          maxLen = Math.Max(maxLen, DiyText(items[i]).Length);
         }
-        double blockW = items.Count * colW;
+        double factor = 1;
+        if (maxStep * maxLen > availH) factor = Math.Max(0.35, availH / (maxStep * maxLen));
+        double blockW = 0;
+        for (int i = 0; i < items.Count; i++) { sz[i] *= factor; cw[i] *= factor; blockW += cw[i]; }
         double x0 = p.diyCenter ? pad + Math.Max(0, (innerW - blockW) / 2) : pad + innerW - blockW;
-        double y0 = top + Math.Max(0, (availH - chStep * maxLen) / 2);
+        double y0 = top + Math.Max(0, (availH - maxStep * factor * maxLen) / 2);
+        double cx = x0;
         for (int i = 0; i < items.Count; i++)
         {
           string text = DiyText(items[i]);
-          double colX = x0 + (items.Count - 1 - i) * colW;   // 第一条在最右（传统竖排从右向左）
+          double stepI = sz[i] * 1.25;
           for (int c = 0; c < text.Length; c++)
-            AddText(j, colX, y0 + c * chStep, colW, chStep, text[c].ToString(), size, items[i].bold, 1, sx, false);
+            AddText(j, cx, y0 + c * stepI, cw[i], stepI, text[c].ToString(), sz[i], items[i].bold, 1, sx, false);
+          cx += cw[i];   // 第一条在最右（传统竖排从右向左）
         }
         return j;
       }
 
       // 横排：字段型（字段名：值 + 行尾右对齐）与段落型（纯文字，无冒号）
+      // 每条用自己的字号算行高；显式设了字号(mm>0)时不再被 FitSize 按文字长度缩小——
+      // 否则「同样设 4mm」的两行因文字长短不同被缩成不同大小，用户会以为字号设置无效。
       int n = items.Count;
-      double sizeH = ((items[0].mm > 0 ? items[0].mm : L.rowMm)) * scale;
-      double step = Math.Max(sizeH * 1.7 + rowGap, (L.rowH + rowGap) * scale);
-      if (step * n > availH) step = Math.Max(sizeH * 1.35, availH / n);
-      double rowH2 = Math.Max(sizeH * 1.2, step - rowGap);
-      double y = top;
-      foreach (DiyRow r in items)
+      double[] rowSize = new double[n];
+      double[] rowH = new double[n];
+      for (int i = 0; i < n; i++)
       {
+        rowSize[i] = items[i].mm * scale;
+        rowH[i] = Math.Max(rowSize[i] * 1.3, L.rowH * scale);
+      }
+      // 总高超出标签时统一等比压缩（保住条目间的字号比例，而不是只压第一条）
+      double fitAll = 1;
+      double total = 0;
+      for (int i = 0; i < n; i++) total += rowH[i] + (i > 0 ? rowGap : 0);
+      if (total > availH) fitAll = Math.Max(0.35, availH / total);
+      for (int i = 0; i < n; i++) { rowSize[i] *= fitAll; rowH[i] *= fitAll; }
+
+      double y = top;
+      for (int k = 0; k < n; k++)
+      {
+        DiyRow r = items[k];
+        double size = rowSize[k];
+        double h = rowH[k];
         string lb = r.label, vl = r.value, tl = r.right;
         if (vl.Length == 0 && tl.Length == 0)
         {
-          // 段落：纯文字整行输出（水平居中可选），超宽自动换行
-          double s2 = FitSize(lb, sizeH, innerW / Math.Max(0.2, sx), j.fontName, r.bold);
-          double h = Math.Max(rowH2, s2 * 2.6);
+          // 段落：纯文字整行输出（水平居中可选），超宽自动换行；显式字号不压缩
+          double s2 = FitSize(lb, size, innerW / Math.Max(0.2, sx), j.fontName, r.bold, explicitMm[k]);
+          double ph = Math.Max(h, s2 * 2.6);
           bool longPara = GdiEngine.MeasureWidthMm(lb, j.fontName, s2, r.bold) > innerW;
-          AddText(j, pad, y, innerW, h, lb, s2, r.bold, p.diyCenter ? 1 : 0, sx, longPara);
-          y += h + rowGap;
+          AddText(j, pad, y, innerW, ph, lb, s2, r.bold, p.diyCenter ? 1 : 0, sx, longPara);
+          y += ph + rowGap;
         }
         else
         {
           string left = lb.Length > 0 ? lb + "：" : "";
           string whole = left + vl + (tl.Length > 0 ? " " + tl : "");
-          double s2 = FitSize(whole, sizeH, innerW / Math.Max(0.2, sx), j.fontName, r.bold);
+          double s2 = FitSize(whole, size, innerW / Math.Max(0.2, sx), j.fontName, r.bold, explicitMm[k]);
           if (p.diyCenter)
           {
-            AddText(j, pad, y, innerW, rowH2, whole, s2, r.bold, 1, sx, false);
+            AddText(j, pad, y, innerW, h, whole, s2, r.bold, 1, sx, false);
           }
           else
           {
-            AddText(j, pad + L.indentMm, y, innerW - L.indentMm, rowH2, left, s2, r.bold, 0, sx, false);
+            AddText(j, pad + L.indentMm, y, innerW - L.indentMm, h, left, s2, r.bold, 0, sx, false);
             double leftW = GdiEngine.MeasureWidthMm(left, j.fontName, s2, r.bold) / Math.Max(0.2, sx);
             double tailW = tl.Length > 0
               ? GdiEngine.MeasureWidthMm(tl, j.fontName, s2 * 0.92, r.bold) / Math.Max(0.2, sx) + 1 : 0;
             AddText(j, pad + L.indentMm + leftW, y,
-              Math.Max(1, innerW - L.indentMm - leftW - tailW), rowH2, vl, s2, r.bold, 0, sx, false);
+              Math.Max(1, innerW - L.indentMm - leftW - tailW), h, vl, s2, r.bold, 0, sx, false);
             if (tl.Length > 0)
-              AddText(j, pad, y, innerW, rowH2, tl, s2 * 0.92, r.bold, 2, sx, false);
+              AddText(j, pad, y, innerW, h, tl, s2 * 0.92, r.bold, 2, sx, false);
           }
-          y += rowH2 + rowGap;
+          y += h + rowGap;
         }
         if (y > j.labelH - 0.1) break;
       }

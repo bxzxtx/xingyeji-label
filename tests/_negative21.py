@@ -7,9 +7,11 @@ root = r'E:\dayin\winforms-app'
 logic = os.path.join(root, 'MainForm.Logic.cs')
 main  = os.path.join(root, 'MainForm.cs')
 store = os.path.join(root, 'DataStore.cs')
+eng = os.path.join(root, 'Engine.cs')
 logic_bak = logic + '.ncbak'
 main_bak  = main + '.ncbak'
 store_bak = store + '.ncbak'
+eng_bak = eng + '.ncbak'
 
 def run_verify():
     p = subprocess.run(['powershell', '-ExecutionPolicy', 'Bypass', '-File',
@@ -21,10 +23,12 @@ def restore():
     shutil.copy(logic_bak, logic)
     shutil.copy(main_bak, main)
     shutil.copy(store_bak, store)
+    shutil.copy(eng_bak, eng)
 
 shutil.copy(logic, logic_bak)
 shutil.copy(main, main_bak)
 shutil.copy(store, store_bak)
+shutil.copy(eng, eng_bak)
 fails = []
 try:
     # 1) 对话框：去掉 EndEdit 与 kind 写入 → kind+commit 断言应变红
@@ -132,9 +136,20 @@ try:
     else:
         print('case9 变红 OK (diy persistence roundtrip)')
     restore()
+    # 10) DIY 逐条字号改回全局 items[0].mm + FitSize 不再锁 → 两条渲染级断言应变红
+    s = open(eng, encoding='utf-8').read()
+    s = s.replace('if (locked) return size;', '// negative21: size not locked')
+    s = s.replace('rowSize[i] = items[i].mm * scale;', 'rowSize[i] = items[0].mm * scale;')
+    open(eng, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case10: 期望变红但 VERIFY OK')
+    else:
+        print('case10 变红 OK (diy per-row font size)')
+    restore()
 finally:
     restore()
-    for f in (logic_bak, main_bak, store_bak):
+    for f in (logic_bak, main_bak, store_bak, eng_bak):
         if os.path.exists(f):
             os.remove(f)
 
@@ -145,4 +160,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：9 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：10 个 case 全部证明会变红，还原后复绿')

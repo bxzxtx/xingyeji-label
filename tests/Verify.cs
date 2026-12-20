@@ -392,9 +392,9 @@ internal static class Verify
       logicCs.IndexOf("cmbFont.SelectedItem = l.fontName;") >= 0, "font dyn add");
     Check("编辑清单预设库列表：固定行高+白底自绘+已在清单中灰字（源码级）",
       logicCs.IndexOf("lstPresets.DrawMode = DrawMode.OwnerDrawFixed;") >= 0 &&
-      logicCs.IndexOf("lstPresets.ItemHeight = 22;") >= 0 &&
+      logicCs.IndexOf("lstPresets.ItemHeight = 24;") >= 0 &&
       logicCs.IndexOf("lstPresets.BackColor") < 0 &&
-      logicCs.IndexOf("inList ? Color.FromArgb(150, 150, 150) : Color.Black") >= 0, "preset list readable");
+      logicCs.IndexOf("inList ? Theme.Muted : Theme.Text") >= 0, "preset list readable");
 
     // ---- 15) 日期分隔符自定义 / 预设字母索引筛选 ----
     Check("DateUtil.Format 默认点分隔（兼容旧行为）",
@@ -578,6 +578,32 @@ internal static class Verify
     Check("DIY 段落无冒号：值留空=整行自由文字（源码级）",
       engCs2.IndexOf("段落：纯文字整行输出") >= 0 &&
       engCs2.IndexOf("if (vl.Length == 0 && tl.Length == 0)") >= 0, "diy para no colon");
+    // 渲染级：多条分别设字号必须逐条生效；同字号不同文字长度必须一样大；显式字号不被 FitSize 压缩
+    LayoutSettings DL = new LayoutSettings();
+    DL.paperW = 40; DL.paperH = 30; DL.labelW = 40; DL.labelH = 30; DL.gap = 0;
+    DL.rowMm = 3; DL.rowH = 5; DL.rowGap = 0;
+    Preset dp = new Preset("d1", "字号测试", "diy", "", 7, "day", 1);
+    dp.diyItems.Add(new DiyRow { label = "生产日期", value = "2026.12.20", mm = 2 });
+    dp.diyItems.Add(new DiyRow { label = "很长很长的字段名测试", value = "很长很长的值内容测试内容", mm = 2 });
+    dp.diyItems.Add(new DiyRow { label = "短", value = "1", mm = 5 });
+    LabelJob dj = LabelBuilder.BuildPreset(DL, dp, null, 1);
+    // 找各条目对应 element（text 以字段名开头）；2mm 两条 size 必须相等，5mm 那条必须更大
+    double sizeA = -1, sizeB = -1, sizeC = -1;
+    foreach (LabelElement el in dj.elements)
+    {
+      if (el.text != null && el.text.StartsWith("生产日期：")) sizeA = el.size;
+      if (el.text != null && el.text.StartsWith("很长很长的字段名测试：")) sizeB = el.size;
+      if (el.text != null && el.text.StartsWith("短：")) sizeC = el.size;
+    }
+    Check("DIY 多条独立字号：同字号不同文字长度渲染同大小，不同字号大小不同（渲染级）",
+      sizeA > 0 && sizeB > 0 && sizeC > 0 &&
+      Math.Abs(sizeA - sizeB) < 0.05 && sizeC > sizeA + 1.5,
+      "2mm短=" + sizeA.ToString("0.0") + " 2mm长=" + sizeB.ToString("0.0") + " 5mm=" + sizeC.ToString("0.0"));
+    Check("DIY 显式字号不被 FitSize 按文字长度压缩（源码级）",
+      engCs2.IndexOf("bool locked)") >= 0 &&
+      engCs2.IndexOf("if (locked) return size;") >= 0 &&
+      engCs2.IndexOf("explicitMm[k]") >= 0 &&
+      engCs2.IndexOf("items[0].mm") < 0, "diy size locked");
     Check("新增标签 DIY 编辑器含类型列（行/段落）且保存前提交编辑（源码级）",
       logicCs.IndexOf("cKind.HeaderText = \"类型\"") >= 0 &&
       logicCs.IndexOf("cKind.FlatStyle = FlatStyle.Popup") >= 0 &&
