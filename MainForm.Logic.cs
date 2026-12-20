@@ -1852,6 +1852,12 @@ namespace XingYeJiLabel
         mkChip(fl, "冷藏保存", "", "冷藏保存");
         mkChip(fl, "冷冻保存", "", "冷冻保存");
       });
+      // chips 树只测一次高度后固定：嵌套 AutoSize FlowLayoutPanel（TopDown 外层 → 组行 → WrapContents 内层
+      // → 16 个 AutoSize 按钮）正是之前「中部大块空白」循环测量的同款结构，DIY 类型可见时每次布局都全量重测。
+      // 固定高度后 TLP 行改绝对，测量成本从 O(布局次数×全树) 降为这一次
+      Size chipsPref = chips.GetPreferredSize(Size.Empty);
+      chips.AutoSize = false;
+      chips.Height = Math.Max(60, chipsPref.Height);
       Button btnAddItem = new Button { Text = "+ 自定义条目", Width = 96, Height = 26 };
       btnAddItem.Click += delegate
       {
@@ -1878,7 +1884,7 @@ namespace XingYeJiLabel
       diyEditor.RowCount = 5;
       diyEditor.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
       diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-      diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+      diyEditor.RowStyles.Add(new RowStyle(SizeType.Absolute, chips.Height + 4));   // chips 行：绝对（高度已在上面测量固定）
       diyEditor.RowStyles.Add(new RowStyle(SizeType.Absolute, 140));   // 网格行：绝对高度（UpdateDiyGridHeight 维护），TLP 不测量网格
       diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
       diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -2032,9 +2038,11 @@ namespace XingYeJiLabel
     private void UpdateDiyGridHeight()
     {
       int rows = Math.Max(diyGrid.Rows.Count, 1);
-      int h = diyGrid.ColumnHeadersHeight + rows * diyGrid.RowTemplate.Height + 2;
+      // 用网格当前实际行高（125%/150% 缩放下行高已被放大，RowTemplate 还是设计值 26）
+      int rowH = diyGrid.Rows.Count > 0 ? diyGrid.Rows[0].Height : diyGrid.RowTemplate.Height;
+      int h = diyGrid.ColumnHeadersHeight + rows * rowH + 2;
       if (h < 64) h = 64;
-      if (h > 260) h = 260;
+      if (h > 320) h = 320;
       diyGrid.Height = h;
       // 网格所在行是绝对行：同步行高，TLP 无需测量网格 preferred size
       TableLayoutPanel ed = diyEditorCtl as TableLayoutPanel;
