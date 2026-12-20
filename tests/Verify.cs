@@ -662,6 +662,13 @@ internal static class Verify
       Count(logicCs, "Theme.Apply(this);") >= 4 &&
       Count(logicCs, "Theme.Chip(c as Button, on);") >= 2 &&
       logicCs.IndexOf("float s = e.Bounds.Height / 42f;") >= 0, "theme apply");
+    Check("清单编辑：左侧禁鼠标改行高 + 右侧预设库表格化（源码级）",
+      logicCs.IndexOf("grid.AllowUserToResizeRows = false;") >= 0 &&
+      logicCs.IndexOf("grid.RowTemplate.Height = 24;") >= 0 &&
+      logicCs.IndexOf("private static int PresetTypeColWidth(float rowHeight)") >= 0 &&
+      logicCs.IndexOf("presetHead.Paint +=") >= 0 &&
+      logicCs.IndexOf("new Pen(Theme.GridLine)") >= 0 &&
+      logicCs.IndexOf("lstPresets.ItemHeight = 24;") >= 0, "list edit grid");
     Check("排版默认值与网页版截图一致：正文3.0 / 粗细500 / 横线分隔符",
       Math.Abs(new LayoutSettings().rowMm - 3.0) < 0.01 &&
       new LayoutSettings().rowWeight == 500 && new LayoutSettings().dateSep == "-" &&

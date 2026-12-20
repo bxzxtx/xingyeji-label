@@ -2502,6 +2502,10 @@ namespace XingYeJiLabel
       grid.AllowUserToAddRows = false;
       grid.AllowUserToDeleteRows = false;
       grid.RowHeadersVisible = false;
+      // 行高固定：不允许鼠标拖动改变（用户明确不要这个功能），也不因内容自动撑高
+      grid.AllowUserToResizeRows = false;
+      grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None;
+      grid.RowTemplate.Height = 24;
       grid.BackgroundColor = Color.White;
       grid.BorderStyle = BorderStyle.FixedSingle;
       grid.SelectionMode = DataGridViewSelectionMode.CellSelect;
@@ -2539,22 +2543,43 @@ namespace XingYeJiLabel
       lstPresets = new ListBox();
       lstPresets.Dock = DockStyle.Fill;
       lstPresets.IntegralHeight = false;
-      // 默认行高在本机字体下偏矮，条目文字互相叠压看不清 → 固定行高 + 白底 + 自绘；
-      // 已在清单中的条目用灰字，与可添加条目一眼区分
+      // 表格化：固定行高 + 交替底色 + 横竖分隔线 + 类型色条/徽标，替代原来的一列纯文本
       lstPresets.Font = new Font("Microsoft YaHei", 9f);
       lstPresets.DrawMode = DrawMode.OwnerDrawFixed;
-      lstPresets.ItemHeight = 22;
+      lstPresets.ItemHeight = 24;
       lstPresets.DrawItem += delegate(object s, DrawItemEventArgs e)
       {
         if (e.Index < 0 || e.Index >= lstPresets.Items.Count) return;
+        Rectangle r = e.Bounds;
         bool sel = (e.State & DrawItemState.Selected) != DrawItemState.None;
-        using (SolidBrush bg = new SolidBrush(sel ? Color.FromArgb(226, 239, 251) : Color.White))
-          e.Graphics.FillRectangle(bg, e.Bounds);
-        string text = Convert.ToString(lstPresets.Items[e.Index]);
-        bool inList = e.Index < presets.Count && InList(presets[e.Index].name);
-        using (SolidBrush fg = new SolidBrush(inList ? Color.FromArgb(150, 150, 150) : Color.Black))
-        using (StringFormat sf = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoClip })
-          e.Graphics.DrawString(text, lstPresets.Font, fg, e.Bounds, sf);
+        using (SolidBrush bg = new SolidBrush(sel ? Theme.AccentSoft : (e.Index % 2 == 0 ? Theme.Surface : Theme.Stripe)))
+          e.Graphics.FillRectangle(bg, r);
+        Preset p = e.Index < presets.Count ? presets[e.Index] : null;
+        Color typeColor = p == null ? Theme.Muted :
+          (p.t == "open" ? Color.FromArgb(217, 119, 6) : (p.t == "diy" ? Color.FromArgb(124, 58, 237) : Theme.Accent));
+        string tag = p == null ? "" : (p.t == "open" ? "开封" : (p.t == "diy" ? "DIY" : "生产"));
+        int typeW = PresetTypeColWidth(r.Height);
+        int barW = Math.Max(2, (int)(3f * r.Height / 24f));
+        using (SolidBrush bar = new SolidBrush(typeColor))
+          e.Graphics.FillRectangle(bar, r.X, r.Y, barW, r.Height);
+        using (Pen line = new Pen(Theme.GridLine))
+        {
+          e.Graphics.DrawLine(line, r.X, r.Bottom - 1, r.Right - 1, r.Bottom - 1);
+          e.Graphics.DrawLine(line, r.X + typeW, r.Y, r.X + typeW, r.Bottom);
+        }
+        TextFormatFlags flags = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
+                                TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+        using (Font fTag = new Font("Microsoft YaHei", 8.5f, FontStyle.Bold))
+        using (Font fName = new Font("Microsoft YaHei", 9f))
+        {
+          TextRenderer.DrawText(e.Graphics, tag, fTag,
+            new Rectangle(r.X + barW + 3, r.Y, typeW - barW - 6, r.Height), typeColor, flags);
+          bool inList = p != null && InList(p.name);
+          TextRenderer.DrawText(e.Graphics, Convert.ToString(lstPresets.Items[e.Index]), fName,
+            new Rectangle(r.X + typeW + 7, r.Y, Math.Max(10, r.Width - typeW - 12), r.Height),
+            inList ? Theme.Muted : Theme.Text, flags);
+        }
+        if (sel) e.DrawFocusRectangle();
       };
       lstPresets.DoubleClick += delegate
       {
@@ -2568,8 +2593,34 @@ namespace XingYeJiLabel
         // 自动选中刚加的行，方便接着点份数
         if (grid.Rows.Count > 0) grid.CurrentCell = grid.Rows[grid.Rows.Count - 1].Cells["Name"];
       };
+      // 表头：与行内类型列同宽（按行高比例），DPI 缩放下分隔线始终对齐
+      Panel presetHead = new Panel { Dock = DockStyle.Top, Height = 24, BackColor = Theme.Header };
+      Label hName = new Label
+      {
+        Text = "预设名称", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft,
+        Padding = new Padding(6, 0, 0, 0), ForeColor = Theme.Muted, BackColor = Theme.Header,
+        Font = new Font("Microsoft YaHei", 8.5f, FontStyle.Bold)
+      };
+      Label hType = new Label
+      {
+        Text = "类型", Dock = DockStyle.Left, Width = PresetTypeColWidth(presetHead.Height),
+        TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Muted, BackColor = Theme.Header,
+        Font = new Font("Microsoft YaHei", 8.5f, FontStyle.Bold)
+      };
+      presetHead.Controls.Add(hName);
+      presetHead.Controls.Add(hType);
+      presetHead.Paint += delegate(object s, PaintEventArgs pe)
+      {
+        using (Pen pen = new Pen(Theme.Border))
+        {
+          pe.Graphics.DrawLine(pen, 0, presetHead.Height - 1, presetHead.Width, presetHead.Height - 1);
+          int x = PresetTypeColWidth(presetHead.Height);
+          pe.Graphics.DrawLine(pen, x, 0, x, presetHead.Height);
+        }
+      };
       Panel rightHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(4) };
       rightHost.Controls.Add(lstPresets);
+      rightHost.Controls.Add(presetHead);
       rightHost.Controls.Add(capR);
 
       SplitContainer sc = new SplitContainer
@@ -2621,6 +2672,12 @@ namespace XingYeJiLabel
 
       RefreshLeft(); RefreshRight();
       Theme.Apply(this);
+    }
+
+    // 类型列宽按行高比例，保证表头与行内竖分隔线在 100%/125%/150% 缩放下都对齐
+    private static int PresetTypeColWidth(float rowHeight)
+    {
+      return Math.Max(42, (int)(rowHeight * 2.2f));
     }
 
     private void RefreshLeft()

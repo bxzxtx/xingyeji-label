@@ -107,6 +107,17 @@ try:
     else:
         print('case7 变红 OK (theme apply)')
     restore()
+    # 8) 清单编辑优化摘掉（左侧禁改行高 + 右侧表头/分隔线）→ list edit grid 断言应变红
+    s = open(logic, encoding='utf-8').read()
+    s = s.replace('grid.AllowUserToResizeRows = false;', '// negative21: row resize allowed')
+    s = s.replace('presetHead.Paint +=', '// negative21: no header lines')
+    open(logic, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case8: 期望变红但 VERIFY OK')
+    else:
+        print('case8 变红 OK (list edit grid)')
+    restore()
 finally:
     restore()
     for f in (logic_bak, main_bak):
@@ -120,4 +131,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：7 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：8 个 case 全部证明会变红，还原后复绿')
