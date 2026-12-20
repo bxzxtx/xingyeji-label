@@ -1564,7 +1564,8 @@ namespace XingYeJiLabel
       StartPosition = FormStartPosition.CenterParent;
       FormBorderStyle = FormBorderStyle.FixedDialog;
       MaximizeBox = false; MinimizeBox = false;
-      AutoScaleMode = AutoScaleMode.Font;
+      AutoScaleDimensions = new SizeF(96F, 96F);   // 显式 96DPI 基线，125%/150% 缩放下整窗按比例放大（同 MainForm）
+      AutoScaleMode = AutoScaleMode.Dpi;
       Font = new Font("Microsoft YaHei UI", 9F);
       ClientSize = new Size(620, 640);
       MinimumSize = new Size(600, 560);
@@ -2187,7 +2188,8 @@ namespace XingYeJiLabel
       StartPosition = FormStartPosition.CenterParent;
       FormBorderStyle = FormBorderStyle.FixedDialog;
       MaximizeBox = false; MinimizeBox = false;
-      AutoScaleMode = AutoScaleMode.Font;
+      AutoScaleDimensions = new SizeF(96F, 96F);   // 显式 96DPI 基线（同 MainForm）
+      AutoScaleMode = AutoScaleMode.Dpi;
       Font = new Font("Microsoft YaHei UI", 9F);
       ClientSize = new Size(560, 320);
 
@@ -2336,6 +2338,8 @@ namespace XingYeJiLabel
       FormBorderStyle = FormBorderStyle.FixedDialog;
       MaximizeBox = false; MinimizeBox = false;
       Font = new Font("Microsoft YaHei UI", 9F);
+      AutoScaleDimensions = new SizeF(96F, 96F);   // 显式 96DPI 基线（同 MainForm）
+      AutoScaleMode = AutoScaleMode.Dpi;
       ClientSize = new Size(360, 320);
 
       Label hint = new Label
@@ -2458,6 +2462,8 @@ namespace XingYeJiLabel
       catch { }
       ClientSize = new Size(680, 480);
       MinimumSize = new Size(620, 430);
+      AutoScaleDimensions = new SizeF(96F, 96F);   // 显式 96DPI 基线（同 MainForm）
+      AutoScaleMode = AutoScaleMode.Dpi;
       StartPosition = FormStartPosition.CenterParent;
 
       if (l != null)

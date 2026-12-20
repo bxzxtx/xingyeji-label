@@ -95,6 +95,10 @@ namespace XingYeJiLabel
       MinimumSize = new Size(1080, 760);
       Size = new Size(1140, 900);
       Font = new Font("Microsoft YaHei UI", 9F);
+      // 关键：必须显式声明 96DPI 设计基线。此前只设 AutoScaleMode.Dpi 未设 AutoScaleDimensions，
+      // WinForms 按构造时的状态取基线 → 缩放系数恒为 1，子控件像素高度不随系统 125%/150% 缩放，
+      // 而 pt 字号按真实 DPI 变大 → 「全部」按钮、预设卡片等文字下缘被截断（Win7 125% 实测）
+      AutoScaleDimensions = new SizeF(96F, 96F);
       AutoScaleMode = AutoScaleMode.Dpi;
       KeyPreview = true;
       // Dock=Top 的控件后添加者占据更靠上的位置：先工具条后菜单，保证菜单在最顶、工具条紧随其下
