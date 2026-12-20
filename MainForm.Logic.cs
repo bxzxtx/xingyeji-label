@@ -1629,7 +1629,7 @@ namespace XingYeJiLabel
       AutoScaleMode = AutoScaleMode.Dpi;
       Font = new Font("Microsoft YaHei UI", 9F);
       ClientSize = new Size(720, 640);   // 加宽：条目网格的「值」列是 Fill 模式，窗口加宽它跟着加宽
-      MinimumSize = new Size(700, 560);
+      MinimumSize = new Size(700, 300);   // 高度不设下限：开封等行数少的类型按内容自适应（560 下限曾把 10 行内容撑出 ~120px 底部空白）
 
       TableLayoutPanel t = new TableLayoutPanel();
       t.Dock = DockStyle.Top;
@@ -1740,7 +1740,7 @@ namespace XingYeJiLabel
       diyGrid.Columns[2].Width = 60;
       // 单条目排版：字号mm（留空/0=跟随全局或排版）与加粗，与右侧「编辑标签」面板一致
       DataGridViewTextBoxColumn cMm = new DataGridViewTextBoxColumn();
-      cMm.HeaderText = "字号mm"; cMm.Width = 56;
+      cMm.HeaderText = "字号mm"; cMm.Width = 64;   // 56px 在 125% DPI 下表头「字号mm」被裁
       cMm.ToolTipText = "留空或 0 = 跟随下方全局字号；填写则本条目单独生效";
       diyGrid.Columns.Add(cMm);
       DataGridViewCheckBoxColumn cBold = new DataGridViewCheckBoxColumn();
@@ -1761,7 +1761,7 @@ namespace XingYeJiLabel
       diyKindTbl.Rows.Add("行", "row");
       diyKindTbl.Rows.Add("段落", "para");
       DataGridViewComboBoxColumn cKind = new DataGridViewComboBoxColumn();
-      cKind.Name = "Kind"; cKind.HeaderText = "类型"; cKind.Width = 52;
+      cKind.Name = "Kind"; cKind.HeaderText = "类型"; cKind.Width = 66;   // 52px 在 125% DPI 下「段落」显示成「段...」
       cKind.DataSource = diyKindTbl; cKind.DisplayMember = "cn"; cKind.ValueMember = "val";
       cKind.FlatStyle = FlatStyle.Popup;
       diyGrid.Columns.Insert(0, cKind);
@@ -2011,11 +2011,23 @@ namespace XingYeJiLabel
 
       this.Load += delegate
       {
+        // 标签列宽自适应：按当前 DPI/字体实测所有表单标签的宽度（固定 120px 在 125% 缩放下
+        // 装不下「开封到期（自动）」这类 4~8 字标签，两端对齐后末字被裁）；上限防止挤压输入框
+        // 按所有标签（含当前隐藏行）取最大：切换类型后长标签也不会截断
+        int maxLbl = 120;
+        foreach (Control c in t.Controls)
+        {
+          JustifyLabel jl = c as JustifyLabel;
+          if (jl == null || jl.Text == null || jl.Text.Length == 0) continue;
+          int w = TextRenderer.MeasureText(jl.Text, jl.Font).Width + jl.Padding.Horizontal + 10;
+          if (w > maxLbl) maxLbl = w;
+        }
+        t.ColumnStyles[0] = new ColumnStyle(SizeType.Absolute, Math.Min(maxLbl, 190));
         // t 是 AutoSize+Dock=Top，布局完成后 t.Height 就是内容高度；
         // 不要用 t.PreferredSize——那会强制整棵嵌套树（含 DataGridView）再做一次全量测量
-        int preferred = t.Height + bar.PreferredSize.Height + 48;
+        int preferred = t.Height + bar.PreferredSize.Height + 14;
         int maxH = (Screen.FromControl(this).WorkingArea.Height * 85) / 100;
-        if (preferred < 420) preferred = 420;
+        if (preferred < 360) preferred = 360;
         if (preferred > maxH) preferred = maxH;
         this.ClientSize = new Size(this.ClientSize.Width, preferred);
       };
@@ -2043,7 +2055,7 @@ namespace XingYeJiLabel
       nameLbl.Text = diy ? "名称" : "品名";
       dateLbl.Text = open ? "开封日期" : "生产日期";
       autoLbl.Text = open ? "开封到期（自动）" : "到期日期（自动）";
-      origLbl.Text = open ? "原始生产日期 / 原始保质期" : "原始生产日期";
+      origLbl.Text = open ? "原始生产/保质期" : "原始生产日期";
       ShowRow(dateLbl, dateField, prod || open);
       ShowRow(autoLbl, autoExpiry, prod || open);
       ShowRow(origLbl, origHint, open);
@@ -2260,7 +2272,9 @@ namespace XingYeJiLabel
 
     // 表单标签两端对齐：首字符贴左、末字符贴右、中间均匀分布（经典中文表单样式）。
     // 右对齐会左侧参差、左对齐会离输入框远近不一；两端对齐两条边都齐。
-    // 文本超宽（如「原始生产日期 / 原始保质期」）时退化为左对齐+省略号
+    // 文本超宽（如「原始生产日期 / 原始保质期」）时退化为左对齐+省略号。
+    // 末字必须完整可见：末字矩形直接贴 r.Right，中间字用整数间距，杜绝浮点累积把末字挤出
+    // 可视区（125% DPI 下实测「开封日期」只剩「开 封 日」、「默认份数」只剩「默 认 份」）
     private sealed class JustifyLabel : Label
     {
       public JustifyLabel() { AutoEllipsis = false; }
@@ -2271,21 +2285,30 @@ namespace XingYeJiLabel
         Rectangle r = new Rectangle(Padding.Left, Padding.Top,
           Math.Max(1, ClientRectangle.Width - Padding.Horizontal),
           Math.Max(1, ClientRectangle.Height - Padding.Vertical));
-        TextFormatFlags f = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+        TextFormatFlags f = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine |
+          TextFormatFlags.VerticalCenter | TextFormatFlags.NoClipping;
         int total = TextRenderer.MeasureText(t, Font, r.Size, f).Width;
         if (t.Length == 1 || total >= r.Width)
         {
           TextRenderer.DrawText(e.Graphics, t, Font, r, ForeColor, f | TextFormatFlags.EndEllipsis);
           return;
         }
-        float gap = (r.Width - total) / (float)(t.Length - 1);
-        float x = r.Left;
+        int[] ws = new int[t.Length];
+        int sum = 0;
         for (int i = 0; i < t.Length; i++)
         {
-          int w = TextRenderer.MeasureText(t.Substring(i, 1), Font, r.Size, f).Width;
+          ws[i] = TextRenderer.MeasureText(t.Substring(i, 1), Font, r.Size, f).Width;
+          sum += ws[i];
+        }
+        int gap = sum < r.Width ? (r.Width - sum) / (t.Length - 1) : 0;
+        int x = r.Left;
+        for (int i = 0; i < t.Length; i++)
+        {
+          // 末字矩形一路铺到右缘：无论前面累积到哪，末字起点之后的空间全是它的，永不裁切
+          int w = i == t.Length - 1 ? Math.Max(1, r.Right - x) : ws[i] + gap + 2;
           TextRenderer.DrawText(e.Graphics, t.Substring(i, 1), Font,
-            new Rectangle((int)Math.Round(x), r.Y, w + 2, r.Height), ForeColor, f);
-          x += w + gap;
+            new Rectangle(x, r.Y, w, r.Height), ForeColor, f);
+          x += ws[i] + gap;
         }
       }
     }

@@ -179,6 +179,21 @@ try:
     else:
         print('case13 变红 OK (group entity persistence)')
     restore()
+    # 14) 截图体验修复摘掉：末字贴右/列宽自适应/窗高/网格列宽 → 「截图体验修复」断言应变红
+    s = open(logic, encoding='utf-8').read()
+    s = s.replace('int w = i == t.Length - 1 ? Math.Max(1, r.Right - x) : ws[i] + gap + 2;',
+                  'int w = ws[i] + 2;')
+    s = s.replace('t.ColumnStyles[0] = new ColumnStyle(SizeType.Absolute, Math.Min(maxLbl, 190));',
+                  '// negative21: fixed label column')
+    s = s.replace('MinimumSize = new Size(700, 300);', 'MinimumSize = new Size(700, 560);')
+    s = s.replace('cKind.HeaderText = "类型"; cKind.Width = 66;', 'cKind.HeaderText = "类型"; cKind.Width = 52;')
+    open(logic, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case14: 期望变红但 VERIFY OK')
+    else:
+        print('case14 变红 OK (screenshot fixes)')
+    restore()
 finally:
     restore()
     for f in (logic_bak, main_bak, store_bak, eng_bak):
@@ -192,4 +207,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：13 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：14 个 case 全部证明会变红，还原后复绿')

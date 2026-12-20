@@ -734,7 +734,7 @@ internal static class Verify
       logicCs.IndexOf("private sealed class JustifyLabel : Label") >= 0 &&
       logicCs.IndexOf("t.SetColumnSpan(diyEditor, 2);") >= 0 &&
       logicCs.IndexOf("ed.RowStyles[2].Height = h + 8;") >= 0 &&
-      logicCs.IndexOf("t.Height + bar.PreferredSize.Height + 48") >= 0 &&
+      logicCs.IndexOf("t.Height + bar.PreferredSize.Height + 14") >= 0 &&
       logicCs.IndexOf("t.PreferredSize.Height") < 0, "diy编辑器提速");
     Check("分组独立实体：分组管理可创建 + 编辑标签下拉选择 + 持久化对称读写（源码级）",
       modelCs2.IndexOf("public List<string> groups = new List<string>();") >= 0 &&
@@ -746,6 +746,22 @@ internal static class Verify
       logicCs.IndexOf("group = new WheelCombo { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDown };") >= 0 &&
       logicCs.IndexOf("Button btnAdd = new Button { Text = \"新增分组\"") >= 0 &&
       logicCs.IndexOf("int gi = d.groups.IndexOf(oldName);") >= 0, "group entity");
+    Check("截图体验修复：末字贴右不裁切 + 标签列宽自适应 + 窗高按内容 + 网格列宽（源码级）",
+      // JustifyLabel：末字矩形贴 r.Right（整数运算），NoClipping 杜绝 GDI 矩形裁切
+      logicCs.IndexOf("int w = i == t.Length - 1 ? Math.Max(1, r.Right - x) : ws[i] + gap + 2;") >= 0 &&
+      logicCs.IndexOf("TextFormatFlags.NoClipping") >= 0 &&
+      logicCs.IndexOf("int gap = sum < r.Width ? (r.Width - sum) / (t.Length - 1) : 0;") >= 0 &&
+      // 标签列宽自适应：按实测标签宽调整（含隐藏行），上限 190
+      logicCs.IndexOf("t.ColumnStyles[0] = new ColumnStyle(SizeType.Absolute, Math.Min(maxLbl, 190));") >= 0 &&
+      logicCs.IndexOf("TextRenderer.MeasureText(jl.Text, jl.Font).Width + jl.Padding.Horizontal + 10;") >= 0 &&
+      // 窗体高度：+48 固定余量与 560 最小高曾造成底部大片空白
+      logicCs.IndexOf("MinimumSize = new Size(700, 300);") >= 0 &&
+      logicCs.IndexOf("MinimumSize = new Size(700, 560)") < 0 &&
+      // 开封长标签缩短后可在自适应列宽内完整两端对齐
+      logicCs.IndexOf("origLbl.Text = open ? \"原始生产/保质期\" : \"原始生产日期\";") >= 0 &&
+      // 条目网格列宽：类型列 66（52 在 125% 下「段落」→「段...」）、字号列 64
+      logicCs.IndexOf("cKind.HeaderText = \"类型\"; cKind.Width = 66;") >= 0 &&
+      logicCs.IndexOf("cMm.Width = 64;") >= 0, "screenshot fixes");
     Check("排版默认值与网页版截图一致：正文3.0 / 粗细500 / 横线分隔符",
       Math.Abs(new LayoutSettings().rowMm - 3.0) < 0.01 &&
       new LayoutSettings().rowWeight == 500 && new LayoutSettings().dateSep == "-" &&
