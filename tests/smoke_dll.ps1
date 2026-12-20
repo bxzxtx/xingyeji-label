@@ -14,7 +14,8 @@ $uiFiles = $engineFiles + @(
   (Join-Path $root 'MainForm.Logic.cs'),
   (Join-Path $root 'WheelNumeric.cs'),
   (Join-Path $root 'WheelCombo.cs'),
-  (Join-Path $root 'UpdateCheck.cs')
+  (Join-Path $root 'UpdateCheck.cs'),
+  (Join-Path $root 'Theme.cs')
 )
 $log1 = & $csc /nologo /target:library ("/out:$smokeDll") $refs ($uiFiles + @((Join-Path $here 'Smoke.cs'))) 2>&1
 $log1 | Out-File -Encoding utf8 (Join-Path $here 'csc_smoke_err.txt')
@@ -28,6 +29,7 @@ $uiFiles = $engineFiles + @(
   (Join-Path $root 'WheelNumeric.cs'),
   (Join-Path $root 'WheelCombo.cs'),
   (Join-Path $root 'UpdateCheck.cs'),
+  (Join-Path $root 'Theme.cs'),
   (Join-Path $here 'SmokeUi.cs')
 )
 $uiDll = Join-Path $here 'smokeui.dll'

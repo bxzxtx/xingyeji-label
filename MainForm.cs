@@ -109,6 +109,7 @@ namespace XingYeJiLabel
       BindAll();
       ApplyLock();   // 默认锁定编辑，解锁入口在顶部「编辑」菜单
       RefreshPreview();
+      Theme.Apply(this);   // 轻量现代主题：全部控件构建完成后统一套用（零依赖、不影响业务逻辑）
     }
 
     // 顶部工具条：打印机放在第一眼就能看见的位置，不再藏进「排版设置」里。
@@ -250,7 +251,7 @@ namespace XingYeJiLabel
         btnOk.Location = new Point(416, 388);
         f.Controls.Add(btnOk);
         f.AcceptButton = btnOk;
-
+        Theme.Apply(f);
         f.ShowDialog(this);
       }
     }

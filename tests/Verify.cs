@@ -657,6 +657,11 @@ internal static class Verify
     Check("字母/类型 tab「全部」按钮加宽到 58px（源码级）",
       logicCs.IndexOf("Width = text == \"全部\" ? 58 : 32") >= 0 &&
       logicCs.IndexOf("Width = text == \"全部\" ? 58 : 52") >= 0, "all chip width");
+    Check("轻量现代主题接入：主窗+4 对话框调用 Theme.Apply、筛选 chip 走 Theme.Chip（源码级）",
+      mainCs.IndexOf("Theme.Apply(this);") >= 0 &&
+      Count(logicCs, "Theme.Apply(this);") >= 4 &&
+      Count(logicCs, "Theme.Chip(c as Button, on);") >= 2 &&
+      logicCs.IndexOf("float s = e.Bounds.Height / 42f;") >= 0, "theme apply");
     Check("排版默认值与网页版截图一致：正文3.0 / 粗细500 / 横线分隔符",
       Math.Abs(new LayoutSettings().rowMm - 3.0) < 0.01 &&
       new LayoutSettings().rowWeight == 500 && new LayoutSettings().dateSep == "-" &&

@@ -1,0 +1,156 @@
+using System;
+using System.Drawing;
+using System.Windows.Forms;
+
+// 轻量现代主题：零依赖、无资源文件、无第三方 DLL，纯 WinForms 原生样式。
+// 设计约束：Win7 SP1 + .NET 3.5 可编译；不动业务逻辑；既有 96DPI 基线缩放照常生效。
+// 用法：窗体控件构建完成后调用 Theme.Apply(this)。
+internal static class Theme
+{
+  // 中性浅灰底 + 蓝色强调色；不引入深色模式，避免 GDI+ 自绘与 Win7 兼容风险
+  internal static readonly Color Page = Color.FromArgb(247, 249, 252);
+  internal static readonly Color Surface = Color.White;
+  internal static readonly Color Border = Color.FromArgb(220, 227, 235);
+  internal static readonly Color Text = Color.FromArgb(31, 41, 55);
+  internal static readonly Color Muted = Color.FromArgb(107, 119, 133);
+  internal static readonly Color Accent = Color.FromArgb(37, 99, 235);
+  internal static readonly Color AccentHover = Color.FromArgb(29, 78, 216);
+  internal static readonly Color AccentSoft = Color.FromArgb(232, 240, 254);
+  internal static readonly Color GridLine = Color.FromArgb(229, 234, 240);
+  internal static readonly Color Stripe = Color.FromArgb(250, 252, 254);
+  internal static readonly Color Header = Color.FromArgb(241, 245, 249);
+
+  private static bool rendererSet;
+
+  // 递归给窗体及子控件套用主题。带 Tag 的按钮都是筛选 chip（由 Update*ChipStyles 单独着色），
+  // 这里跳过以免把选中态冲掉。
+  internal static void Apply(Control root)
+  {
+    if (root == null) return;
+    Form f = root as Form;
+    if (f != null)
+    {
+      f.BackColor = Page;
+      if (!rendererSet)
+      {
+        try { ToolStripManager.Renderer = new ToolStripProfessionalRenderer(new ThemeColorTable()); }
+        catch { }
+        rendererSet = true;
+      }
+    }
+    Panel p = root as Panel;
+    if (p != null && p.BackColor == SystemColors.Control) p.BackColor = Surface;
+    FlowLayoutPanel fl = root as FlowLayoutPanel;
+    if (fl != null && fl.BackColor == SystemColors.Control) fl.BackColor = Surface;
+    TabControl tc = root as TabControl;
+    if (tc != null)
+    {
+      tc.BackColor = Surface;
+      foreach (TabPage tp in tc.TabPages) tp.BackColor = Surface;
+    }
+    DataGridView g = root as DataGridView;
+    if (g != null) StyleGrid(g);
+    ListBox lb = root as ListBox;
+    if (lb != null && lb.DrawMode == DrawMode.OwnerDrawFixed)
+    {
+      lb.BackColor = Surface;
+      lb.BorderStyle = BorderStyle.None;
+    }
+    Button b = root as Button;
+    if (b != null && b.Tag == null) StyleButton(b);
+    foreach (Control c in root.Controls) Apply(c);
+  }
+
+  private static bool IsPrimary(Button b)
+  {
+    if (b == null || b.Text == null) return false;
+    string t = b.Text;
+    return t.StartsWith("打印全部") || t == "+ 加入队列" || t == "全部加入" ||
+           t == "保存" || t == "确定";
+  }
+
+  internal static void StyleButton(Button b)
+  {
+    if (b == null) return;
+    bool primary = IsPrimary(b);
+    b.FlatStyle = FlatStyle.Flat;
+    b.FlatAppearance.BorderSize = 1;
+    b.FlatAppearance.BorderColor = primary ? Accent : Border;
+    b.BackColor = primary ? Accent : Surface;
+    b.ForeColor = primary ? Color.White : Text;
+    b.UseVisualStyleBackColor = false;
+    b.MouseEnter += delegate(object s, EventArgs e)
+    {
+      Button x = s as Button;
+      if (x == null || !x.Enabled) return;
+      x.BackColor = IsPrimary(x) ? AccentHover : AccentSoft;
+      x.FlatAppearance.BorderColor = Accent;
+    };
+    b.MouseLeave += delegate(object s, EventArgs e)
+    {
+      Button x = s as Button;
+      if (x == null) return;
+      bool pm = IsPrimary(x);
+      x.BackColor = pm ? Accent : Surface;
+      x.FlatAppearance.BorderColor = pm ? Accent : Border;
+    };
+  }
+
+  // 筛选 chip：选中态用浅蓝底 + 蓝字 + 蓝边，未选中白底灰字（替代原 SystemColors.Control 灰块）
+  internal static void Chip(Button b, bool on)
+  {
+    if (b == null) return;
+    b.FlatStyle = FlatStyle.Flat;
+    b.FlatAppearance.BorderSize = 1;
+    b.FlatAppearance.BorderColor = on ? Accent : Border;
+    b.BackColor = on ? AccentSoft : Surface;
+    b.ForeColor = on ? Accent : Text;
+    b.UseVisualStyleBackColor = false;
+  }
+
+  internal static void StyleGrid(DataGridView g)
+  {
+    if (g == null) return;
+    g.BackgroundColor = Surface;
+    g.GridColor = GridLine;
+    g.BorderStyle = BorderStyle.None;
+    g.RowHeadersVisible = false;
+    // 只保留横向分隔线：去掉竖向网格，视觉上更干净（按钮列 FlatStyle 不动，Popup 避免黑块）
+    g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+    g.EnableHeadersVisualStyles = false;
+    DataGridViewCellStyle h = g.ColumnHeadersDefaultCellStyle;
+    h.BackColor = Header;
+    h.ForeColor = Color.FromArgb(51, 65, 85);
+    h.Font = new Font(g.Font, FontStyle.Bold);
+    h.SelectionBackColor = Header;
+    DataGridViewCellStyle d = g.DefaultCellStyle;
+    d.BackColor = Surface;
+    d.ForeColor = Text;
+    d.SelectionBackColor = AccentSoft;
+    d.SelectionForeColor = Text;
+    g.AlternatingRowsDefaultCellStyle.BackColor = Stripe;
+  }
+
+  // Win7 下菜单 / 工具条用原生 Professional 渲染器换色表，避免系统灰蓝色块；
+  // 不改布局与字体，缩放仍由窗体 AutoScale 负责。
+  private sealed class ThemeColorTable : ProfessionalColorTable
+  {
+    public override Color MenuStripGradientBegin { get { return Surface; } }
+    public override Color MenuStripGradientEnd { get { return Surface; } }
+    public override Color ToolStripGradientBegin { get { return Surface; } }
+    public override Color ToolStripGradientMiddle { get { return Surface; } }
+    public override Color ToolStripGradientEnd { get { return Surface; } }
+    public override Color ToolStripBorder { get { return Border; } }
+    public override Color MenuItemBorder { get { return Accent; } }
+    public override Color MenuItemSelectedGradientBegin { get { return AccentSoft; } }
+    public override Color MenuItemSelectedGradientEnd { get { return AccentSoft; } }
+    public override Color MenuItemPressedGradientBegin { get { return Surface; } }
+    public override Color MenuItemPressedGradientEnd { get { return Surface; } }
+    public override Color SeparatorDark { get { return Border; } }
+    public override Color SeparatorLight { get { return Surface; } }
+    public override Color ButtonSelectedHighlight { get { return AccentSoft; } }
+    public override Color ButtonSelectedHighlightBorder { get { return Accent; } }
+    public override Color ButtonPressedHighlight { get { return AccentSoft; } }
+    public override Color ButtonPressedHighlightBorder { get { return Accent; } }
+  }
+}

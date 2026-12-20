@@ -94,6 +94,19 @@ try:
     else:
         print('case6 变红 OK (diy typed value cells)')
     restore()
+    # 7) 主题接入摘掉（主窗与对话框的 Theme.Apply 全删除）→ theme apply 断言应变红
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('Theme.Apply(this);', '// negative21: theme removed')
+    open(main, 'w', encoding='utf-8').write(s)
+    s = open(logic, encoding='utf-8').read()
+    s = s.replace('Theme.Apply(this);', '// negative21: theme removed')
+    open(logic, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case7: 期望变红但 VERIFY OK')
+    else:
+        print('case7 变红 OK (theme apply)')
+    restore()
 finally:
     restore()
     for f in (logic_bak, main_bak):
@@ -107,4 +120,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：6 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：7 个 case 全部证明会变红，还原后复绿')

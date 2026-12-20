@@ -505,8 +505,7 @@ namespace XingYeJiLabel
       foreach (Control c in letterBar.Controls)
       {
         bool on = letterFilter.Length == 0 ? (string)c.Tag == "全部" : (string)c.Tag == letterFilter;
-        c.BackColor = on ? Color.FromArgb(219, 235, 255) : SystemColors.Control;
-        c.ForeColor = on ? Color.FromArgb(0, 80, 160) : Color.Black;
+        Theme.Chip(c as Button, on);
       }
     }
 
@@ -541,8 +540,7 @@ namespace XingYeJiLabel
       foreach (Control c in typeBar.Controls)
       {
         bool on = (int)c.Tag == typeFilter;
-        c.BackColor = on ? Color.FromArgb(219, 235, 255) : SystemColors.Control;
-        c.ForeColor = on ? Color.FromArgb(0, 80, 160) : Color.Black;
+        Theme.Chip(c as Button, on);
       }
     }
 
@@ -661,22 +659,38 @@ namespace XingYeJiLabel
       if (e.Index < 0 || e.Index >= visiblePresets.Count) return;
       Preset p = visiblePresets[e.Index];
       bool sel = (e.State & DrawItemState.Selected) != DrawItemState.None;
-      using (Brush bg = new SolidBrush(sel ? Color.FromArgb(226, 240, 229) : Color.White))
-        e.Graphics.FillRectangle(bg, e.Bounds);
-      string tag = p.t == "open" ? "[开封] " : (p.t == "diy" ? "[DIY] " : "[生产] ");
-      string head = tag + (p.group != null && p.group.Length > 0 ? p.group + "·" : "") + p.name;
+      Color card = sel ? Theme.AccentSoft : ((e.Index % 2 == 0) ? Theme.Surface : Theme.Stripe);
+      using (Brush bg = new SolidBrush(card)) e.Graphics.FillRectangle(bg, e.Bounds);
+      // 卡片化：左侧类型色条 + 底部分隔线（尺寸按行高比例，兼容 125%/150% 缩放）
+      float s = e.Bounds.Height / 42f;
+      Color typeColor = p.t == "open" ? Color.FromArgb(217, 119, 6) :
+                        (p.t == "diy" ? Color.FromArgb(124, 58, 237) : Theme.Accent);
+      using (Brush bar = new SolidBrush(typeColor))
+        e.Graphics.FillRectangle(bar, e.Bounds.X, e.Bounds.Y, Math.Max(2, (int)(3 * s)), e.Bounds.Height);
+      using (Pen line = new Pen(Theme.GridLine))
+        e.Graphics.DrawLine(line, e.Bounds.X + 1, e.Bounds.Bottom - 1, e.Bounds.Right - 1, e.Bounds.Bottom - 1);
+      string tag = p.t == "open" ? "开封" : (p.t == "diy" ? "DIY" : "生产");
+      string head = (p.group != null && p.group.Length > 0 ? p.group + " · " : "") + p.name;
       string info = PresetInfoLine(p);
+      TextFormatFlags flags = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
+                              TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+      int pad = Math.Max(4, (int)(7 * s));
+      int headY = e.Bounds.Y + Math.Max(1, (int)(2 * s));
+      int headH = e.Bounds.Height / 2 - Math.Max(1, (int)(2 * s));
+      int infoY = e.Bounds.Y + e.Bounds.Height / 2;
+      int infoH = e.Bounds.Height / 2 - Math.Max(1, (int)(3 * s));
+      using (Font fTag = new Font("Microsoft YaHei UI", 8f, FontStyle.Bold))
       using (Font fHead = new Font("Microsoft YaHei", 9f, FontStyle.Bold))
       using (Font fInfo = new Font("Microsoft YaHei", 8.5f))
       {
-        // 42px 行高：标题 18px + 信息 17px，各留 3~4px 上下空隙，避免文字底部被下一行裁掉
-        Rectangle rHead = new Rectangle(e.Bounds.X + 3, e.Bounds.Y + 3, e.Bounds.Width - 6, 18);
-        Rectangle rInfo = new Rectangle(e.Bounds.X + 3, e.Bounds.Y + 22, e.Bounds.Width - 6, 17);
-        TextRenderer.DrawText(e.Graphics, head, fHead, rHead,
-          sel ? Color.FromArgb(27, 94, 32) : Color.Black,
-          TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
-        TextRenderer.DrawText(e.Graphics, info, fInfo, rInfo, Color.DimGray,
-          TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
+        int tagW = Math.Max(26, (int)(32 * s));
+        TextRenderer.DrawText(e.Graphics, tag, fTag,
+          new Rectangle(e.Bounds.X + pad, headY, tagW, headH), typeColor, flags);
+        TextRenderer.DrawText(e.Graphics, head, fHead,
+          new Rectangle(e.Bounds.X + pad + tagW + Math.Max(2, (int)(4 * s)), headY,
+                        Math.Max(10, e.Bounds.Width - pad * 2 - tagW), headH), sel ? Theme.Accent : Theme.Text, flags);
+        TextRenderer.DrawText(e.Graphics, info, fInfo,
+          new Rectangle(e.Bounds.X + pad, infoY, e.Bounds.Width - pad * 2, infoH), Theme.Muted, flags);
       }
       if (sel) e.DrawFocusRectangle();
     }
@@ -1849,6 +1863,7 @@ namespace XingYeJiLabel
 
       type.SelectedIndexChanged += delegate { ApplyTypeRows(); };
       ApplyTypeRows();
+      Theme.Apply(this);
 
       FlowLayoutPanel bar = new FlowLayoutPanel();
       bar.Dock = DockStyle.Bottom;
@@ -2219,6 +2234,7 @@ namespace XingYeJiLabel
       Controls.Add(t);
       Controls.Add(tip);
       Controls.Add(bar);
+      Theme.Apply(this);
     }
 
     private ListBox BuildList(string[] keys, bool open)
@@ -2397,6 +2413,7 @@ namespace XingYeJiLabel
       Controls.Add(lst);
       Controls.Add(hint);
       Controls.Add(bar);
+      Theme.Apply(this);
     }
 
     private string Selected()
@@ -2603,6 +2620,7 @@ namespace XingYeJiLabel
       AcceptButton = ok; CancelButton = cancel;
 
       RefreshLeft(); RefreshRight();
+      Theme.Apply(this);
     }
 
     private void RefreshLeft()

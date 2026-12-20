@@ -27,6 +27,7 @@ $files = @(
   (Join-Path $here 'WheelNumeric.cs'),
   (Join-Path $here 'WheelCombo.cs'),
   (Join-Path $here 'UpdateCheck.cs'),
+  (Join-Path $here 'Theme.cs'),
   (Join-Path $here 'Program.cs')
 )
 
