@@ -728,8 +728,10 @@ internal static class Verify
       logicCs.IndexOf("t.ResumeLayout(false);") >= 0 &&
       logicCs.IndexOf("diyEditor.ResumeLayout(false);") >= 0 &&
       logicCs.IndexOf("new RowStyle(SizeType.Absolute, 140)") >= 0 &&
-      logicCs.IndexOf("Size chipsPref = chips.GetPreferredSize(Size.Empty);") >= 0 &&
+      logicCs.IndexOf("row.GetPreferredSize(Size.Empty).Height + row.Padding.Top + row.Padding.Bottom;") >= 0 &&
       logicCs.IndexOf("chips.AutoSize = false;") >= 0 &&
+      logicCs.IndexOf("DataGridViewEditMode.EditOnEnter") >= 0 &&
+      logicCs.IndexOf("TextAlign = ContentAlignment.MiddleRight, Dock = DockStyle.Fill, AutoEllipsis") >= 0 &&
       logicCs.IndexOf("ed.RowStyles[2].Height = h + 8;") >= 0 &&
       logicCs.IndexOf("t.Height + bar.PreferredSize.Height + 48") >= 0 &&
       logicCs.IndexOf("t.PreferredSize.Height") < 0, "diy编辑器提速");

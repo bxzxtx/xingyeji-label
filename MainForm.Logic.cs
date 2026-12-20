@@ -1612,8 +1612,8 @@ namespace XingYeJiLabel
       AutoScaleDimensions = new SizeF(96F, 96F);   // 显式 96DPI 基线，125%/150% 缩放下整窗按比例放大（同 MainForm）
       AutoScaleMode = AutoScaleMode.Dpi;
       Font = new Font("Microsoft YaHei UI", 9F);
-      ClientSize = new Size(620, 640);
-      MinimumSize = new Size(600, 560);
+      ClientSize = new Size(720, 640);   // 加宽：条目网格的「值」列是 Fill 模式，窗口加宽它跟着加宽
+      MinimumSize = new Size(700, 560);
 
       TableLayoutPanel t = new TableLayoutPanel();
       t.Dock = DockStyle.Top;
@@ -1711,6 +1711,9 @@ namespace XingYeJiLabel
       diyGrid.ColumnHeadersVisible = true;
       diyGrid.RowTemplate.Height = 26;
       diyGrid.SelectionMode = DataGridViewSelectionMode.CellSelect;
+      // 单击即进入编辑（默认要先点一下选中、再点一下才能输入，太啰嗦）；
+      // 复选框列单击即勾选，按钮列（↑↓×）不受影响
+      diyGrid.EditMode = DataGridViewEditMode.EditOnEnter;
       diyGrid.Columns.Add("lb", "字段名");
       diyGrid.Columns[0].Width = 90;
       diyGrid.Columns.Add("vl", "值（留空=整行文字）");
@@ -1852,12 +1855,14 @@ namespace XingYeJiLabel
         mkChip(fl, "冷藏保存", "", "冷藏保存");
         mkChip(fl, "冷冻保存", "", "冷冻保存");
       });
-      // chips 树只测一次高度后固定：嵌套 AutoSize FlowLayoutPanel（TopDown 外层 → 组行 → WrapContents 内层
+      // chips 高度只测一次后固定：嵌套 AutoSize FlowLayoutPanel（TopDown 外层 → 组行 → WrapContents 内层
       // → 16 个 AutoSize 按钮）正是之前「中部大块空白」循环测量的同款结构，DIY 类型可见时每次布局都全量重测。
-      // 固定高度后 TLP 行改绝对，测量成本从 O(布局次数×全树) 降为这一次
-      Size chipsPref = chips.GetPreferredSize(Size.Empty);
+      // 注意不能对整棵树做一次 GetPreferredSize——实测偏小（「行尾」组被裁掉一半），逐组行求和才准确
+      int chipsH = 8;
+      foreach (Control row in chips.Controls)
+        chipsH += row.GetPreferredSize(Size.Empty).Height + row.Padding.Top + row.Padding.Bottom;
       chips.AutoSize = false;
-      chips.Height = Math.Max(60, chipsPref.Height);
+      chips.Height = Math.Max(60, chipsH);
       Button btnAddItem = new Button { Text = "+ 自定义条目", Width = 96, Height = 26 };
       btnAddItem.Click += delegate
       {
@@ -2235,7 +2240,7 @@ namespace XingYeJiLabel
 
     private static Label AddRow(TableLayoutPanel t, int row, string label, Control c)
     {
-      Label l = new Label { Text = label, TextAlign = ContentAlignment.MiddleLeft, Dock = DockStyle.Fill, AutoEllipsis = true, Padding = new Padding(0, 6, 0, 0) };
+      Label l = new Label { Text = label, TextAlign = ContentAlignment.MiddleRight, Dock = DockStyle.Fill, AutoEllipsis = true, Padding = new Padding(0, 6, 6, 0) };
       t.Controls.Add(l, 0, row);
       c.Margin = new Padding(2, 4, 2, 4);
       c.Dock = DockStyle.Fill;
