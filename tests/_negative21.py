@@ -169,6 +169,16 @@ try:
     else:
         print('case12 变红 OK (preset dialog layout speedup)')
     restore()
+    # 13) 分组持久化读取摘掉 → 「分组独立实体」断言应变红
+    s = open(store, encoding='utf-8').read()
+    s = s.replace('v = Json.Get(raw, "groups");', '// negative21: groups not read')
+    open(store, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case13: 期望变红但 VERIFY OK')
+    else:
+        print('case13 变红 OK (group entity persistence)')
+    restore()
 finally:
     restore()
     for f in (logic_bak, main_bak, store_bak, eng_bak):
@@ -182,4 +192,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：12 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：13 个 case 全部证明会变红，还原后复绿')

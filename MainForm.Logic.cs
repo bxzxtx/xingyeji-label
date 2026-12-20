@@ -623,6 +623,8 @@ namespace XingYeJiLabel
     {
       if (groupFilter == null) return;
       List<string> groups = new List<string>();
+      foreach (string g in d.groups)
+        if (!string.IsNullOrEmpty(g) && groups.IndexOf(g) < 0) groups.Add(g);
       bool hasEmpty = false;
       foreach (Preset p in d.presets)
       {
@@ -1323,7 +1325,7 @@ namespace XingYeJiLabel
     private void NewPreset()
     {
       if (!EnsureUnlocked()) return;
-      Preset p = PresetEditForm.Ask(this, null);
+      Preset p = PresetEditForm.Ask(this, null, AllGroups());
       if (p == null) return;
       if (LabelBuilder.FindPresetByName(d, p.name) != null)
       { MessageBox.Show("已有同名预设", "提示"); return; }
@@ -1334,12 +1336,24 @@ namespace XingYeJiLabel
       RefreshPresetList(); BindEditor(); RefreshPreview(); Save();
     }
 
+    // 分组全集：独立分组实体 ∪ 预设实际用到的分组（编辑标签的下拉选项）
+    private List<string> AllGroups()
+    {
+      List<string> gs = new List<string>();
+      foreach (string g in d.groups)
+        if (!string.IsNullOrEmpty(g) && gs.IndexOf(g) < 0) gs.Add(g);
+      foreach (Preset p in d.presets)
+        if (!string.IsNullOrEmpty(p.group) && gs.IndexOf(p.group) < 0) gs.Add(p.group);
+      gs.Sort(string.CompareOrdinal);
+      return gs;
+    }
+
     private void EditPreset()
     {
       if (!EnsureUnlocked()) return;
       Preset p = LabelBuilder.FindPreset(d, d.activePresetId);
       if (p == null) { MessageBox.Show("请先选择预设", "提示"); return; }
-      Preset edited = PresetEditForm.Ask(this, p);
+      Preset edited = PresetEditForm.Ask(this, p, AllGroups());
       if (edited == null) return;
       if (edited.name != p.name && LabelBuilder.FindPresetByName(d, edited.name) != null)
       { MessageBox.Show("已有同名预设", "提示"); return; }
@@ -1379,20 +1393,21 @@ namespace XingYeJiLabel
     private void ManageGroups()
     {
       if (!EnsureUnlocked()) return;
+      // 分组来源 = 独立分组实体(d.groups) ∪ 预设实际用到的分组；允许空列表进入窗体（为了能新建）
       List<string> groups = new List<string>();
+      foreach (string g in d.groups)
+        if (!string.IsNullOrEmpty(g) && groups.IndexOf(g) < 0) groups.Add(g);
       foreach (Preset p in d.presets)
         if (!string.IsNullOrEmpty(p.group) && groups.IndexOf(p.group) < 0) groups.Add(p.group);
       groups.Sort(string.CompareOrdinal);
-      if (groups.Count == 0)
-      {
-        MessageBox.Show(this, "预设库还没有任何分组。\n在「新增 / 编辑标签」的分组框里填写文字即可创建分组。",
-          "分组管理", MessageBoxButtons.OK, MessageBoxIcon.Information);
-        return;
-      }
       bool changed = GroupManageForm.Ask(this, groups, delegate(string oldName, string newName)
       {
         foreach (Preset p in d.presets)
           if (p.group == oldName) p.group = newName;
+        // 同步独立分组实体：重命名改条目，删除移除条目
+        int gi = d.groups.IndexOf(oldName);
+        if (newName.Length > 0) { if (gi < 0) d.groups.Add(newName); else d.groups[gi] = newName; }
+        else if (gi >= 0) d.groups.RemoveAt(gi);
       });
       if (changed)
       {
@@ -1573,7 +1588,8 @@ namespace XingYeJiLabel
 
   internal class PresetEditForm : Form
   {
-    private TextBox name, group, dateField;
+    private TextBox name, dateField;
+    private ComboBox group;
     private ComboBox type, unitCmb, storage;
     private NumericUpDown shelf, qty;
     private Label autoExpiry;
@@ -1591,16 +1607,16 @@ namespace XingYeJiLabel
     public Preset Value { get { return result; } }
     private Preset result;
 
-    public static Preset Ask(IWin32Window owner, Preset p)
+    public static Preset Ask(IWin32Window owner, Preset p, List<string> groupNames)
     {
-      using (PresetEditForm f = new PresetEditForm(p))
+      using (PresetEditForm f = new PresetEditForm(p, groupNames))
       {
         if (f.ShowDialog(owner) != DialogResult.OK) return null;
         return f.Value;
       }
     }
 
-    private PresetEditForm(Preset p)
+    private PresetEditForm(Preset p, List<string> groupNames)
     {
       // 整个构造期挂起布局：此窗体有 11 行 TLP + 嵌套条目编辑器 + 16 个 chips 按钮，
       // 逐个 Controls.Add 时若实时布局，会产生上百次 preferred-size 测量（用户感知为「要等好久才弹出」）。
@@ -1621,7 +1637,7 @@ namespace XingYeJiLabel
       t.AutoSizeMode = AutoSizeMode.GrowAndShrink;
       t.ColumnCount = 2;
       t.Padding = new Padding(14, 14, 14, 8);
-      t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 108));
+      t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 120));
       t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
       // 主表构造期挂起自己的布局：窗体级 SuspendLayout 管不到子容器，
       // 否则每个 Controls.Add / 行隐藏切换都会让主表全量重排——而它嵌套的
@@ -1629,7 +1645,9 @@ namespace XingYeJiLabel
       t.SuspendLayout();
 
       name = new TextBox { Dock = DockStyle.Fill };
-      group = new TextBox { Dock = DockStyle.Fill };
+      // 分组：下拉选择「分组管理」里建好的组（可编辑，允许顺手输入新组名，回车即存为该标签的分组）
+      group = new WheelCombo { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDown };
+      if (groupNames != null && groupNames.Count > 0) group.Items.AddRange(groupNames.ToArray());
       // 储存方式：可编辑下拉，预置常用选项；直接清空输入框 = 留空（标签上不打印该字段），不设「留空」选项
       storage = new WheelCombo { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDown };
       storage.Items.AddRange(new object[] { "常温", "冷藏", "冷冻", "阴凉干燥" });
@@ -1909,7 +1927,9 @@ namespace XingYeJiLabel
       chkDiyBold.Checked = p != null && p.diyBold;
       numDiyMm.Value = p != null ? (decimal)p.diyMm : 0;
 
-      t.Controls.Add(diyEditor, 1, r);
+      // 条目编辑器跨两列铺满：此前只挂第 2 列，左侧被标签列顶出 120px 空白（用户截图反馈）
+      t.Controls.Add(diyEditor, 0, r);
+      t.SetColumnSpan(diyEditor, 2);
       t.RowCount = r + 1;
       t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
@@ -1924,7 +1944,7 @@ namespace XingYeJiLabel
       bar.FlowDirection = FlowDirection.RightToLeft;
       bar.Padding = new Padding(10, 8, 10, 10);
       Button cancel = new Button { Text = "取消", DialogResult = DialogResult.Cancel, Width = 90, Height = 30 };
-      Button ok = new Button { Text = "保存", Width = 90, Height = 30, Margin = new Padding(8, 0, 0, 0) };
+      Button ok = new Button { Text = "保存", Width = 90, Height = 30, Margin = new Padding(8, 3, 0, 3) };
       ok.Click += delegate
       {
         // 提交网格中尚未落盘的编辑：按回车（AcceptButton）或直接点保存时，
@@ -2238,9 +2258,41 @@ namespace XingYeJiLabel
     // ---------------- 分组管理 ----------------
 
 
+    // 表单标签两端对齐：首字符贴左、末字符贴右、中间均匀分布（经典中文表单样式）。
+    // 右对齐会左侧参差、左对齐会离输入框远近不一；两端对齐两条边都齐。
+    // 文本超宽（如「原始生产日期 / 原始保质期」）时退化为左对齐+省略号
+    private sealed class JustifyLabel : Label
+    {
+      public JustifyLabel() { AutoEllipsis = false; }
+      protected override void OnPaint(PaintEventArgs e)
+      {
+        string t = Text == null ? "" : Text;
+        if (t.Length == 0) return;
+        Rectangle r = new Rectangle(Padding.Left, Padding.Top,
+          Math.Max(1, ClientRectangle.Width - Padding.Horizontal),
+          Math.Max(1, ClientRectangle.Height - Padding.Vertical));
+        TextFormatFlags f = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+        int total = TextRenderer.MeasureText(t, Font, r.Size, f).Width;
+        if (t.Length == 1 || total >= r.Width)
+        {
+          TextRenderer.DrawText(e.Graphics, t, Font, r, ForeColor, f | TextFormatFlags.EndEllipsis);
+          return;
+        }
+        float gap = (r.Width - total) / (float)(t.Length - 1);
+        float x = r.Left;
+        for (int i = 0; i < t.Length; i++)
+        {
+          int w = TextRenderer.MeasureText(t.Substring(i, 1), Font, r.Size, f).Width;
+          TextRenderer.DrawText(e.Graphics, t.Substring(i, 1), Font,
+            new Rectangle((int)Math.Round(x), r.Y, w + 2, r.Height), ForeColor, f);
+          x += w + gap;
+        }
+      }
+    }
+
     private static Label AddRow(TableLayoutPanel t, int row, string label, Control c)
     {
-      Label l = new Label { Text = label, TextAlign = ContentAlignment.MiddleRight, Dock = DockStyle.Fill, AutoEllipsis = true, Padding = new Padding(0, 6, 6, 0) };
+      Label l = new JustifyLabel { Text = label, Dock = DockStyle.Fill, Padding = new Padding(0, 6, 6, 0) };
       t.Controls.Add(l, 0, row);
       c.Margin = new Padding(2, 4, 2, 4);
       c.Dock = DockStyle.Fill;
@@ -2287,7 +2339,7 @@ namespace XingYeJiLabel
 
       FlowLayoutPanel bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(10, 6, 10, 10) };
       Button cancel = new Button { Text = "取消", DialogResult = DialogResult.Cancel, Width = 90, Height = 30 };
-      Button ok = new Button { Text = "保存", Width = 90, Height = 30, Margin = new Padding(8, 0, 0, 0) };
+      Button ok = new Button { Text = "保存", Width = 90, Height = 30, Margin = new Padding(8, 3, 0, 3) };
       ok.Click += delegate { DialogResult = DialogResult.OK; };
       bar.Controls.Add(cancel);
       bar.Controls.Add(ok);
@@ -2423,10 +2475,10 @@ namespace XingYeJiLabel
 
       Label hint = new Label
       {
-        Text = "重命名会同步修改该组全部预设；删除会把该组预设移到「未分组」。",
+        Text = "在这里创建、重命名、删除分组；新增/编辑标签时下拉选择分组。\n重命名会同步修改该组全部预设；删除会把该组预设移到「未分组」。",
         ForeColor = Color.DimGray,
         Dock = DockStyle.Top,
-        Height = 40,
+        Height = 56,
         Padding = new Padding(10, 8, 10, 0)
       };
 
@@ -2439,10 +2491,23 @@ namespace XingYeJiLabel
       bar.Dock = DockStyle.Bottom;
       bar.FlowDirection = FlowDirection.LeftToRight;
       bar.Padding = new Padding(10, 8, 10, 10);
-      Button btnRename = new Button { Text = "重命名", Width = 80, Height = 30 };
-      Button btnDel = new Button { Text = "删除分组", Width = 80, Height = 30, Margin = new Padding(8, 0, 0, 0) };
-      Button btnClose = new Button { Text = "关闭", Width = 80, Height = 30, Margin = new Padding(8, 0, 0, 0), DialogResult = DialogResult.Cancel };
+      // 新增分组：先建组、后建标签（此前分组只能在建标签时顺手填出来）
+      TextBox txtNew = new TextBox { Width = 130, Margin = new Padding(3, 7, 0, 3) };
+      Button btnAdd = new Button { Text = "新增分组", Width = 80, Height = 30, Margin = new Padding(8, 3, 0, 3) };
+      Button btnRename = new Button { Text = "重命名", Width = 80, Height = 30, Margin = new Padding(8, 3, 0, 3) };
+      Button btnDel = new Button { Text = "删除分组", Width = 80, Height = 30, Margin = new Padding(8, 3, 0, 3) };
+      Button btnClose = new Button { Text = "关闭", Width = 80, Height = 30, Margin = new Padding(8, 3, 0, 3), DialogResult = DialogResult.Cancel };
 
+      btnAdd.Click += delegate
+      {
+        string nn = txtNew.Text.Trim();
+        if (nn.Length == 0) { MessageBox.Show(this, "请填写分组名称。", "分组管理"); return; }
+        if (groups.IndexOf(nn) >= 0) { MessageBox.Show(this, "分组「" + nn + "」已存在。", "分组管理"); return; }
+        groups.Add(nn);
+        lst.Items.Add(nn);
+        txtNew.Text = "";
+        markChanged();
+      };
       btnRename.Click += delegate
       {
         string old = Selected();
@@ -2468,6 +2533,8 @@ namespace XingYeJiLabel
         markChanged();
       };
 
+      bar.Controls.Add(txtNew);
+      bar.Controls.Add(btnAdd);
       bar.Controls.Add(btnRename);
       bar.Controls.Add(btnDel);
       bar.Controls.Add(btnClose);

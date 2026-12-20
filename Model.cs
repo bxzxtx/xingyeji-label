@@ -353,6 +353,9 @@ namespace XingYeJiLabel
   {
     public int version = 1;
     public List<Preset> presets = new List<Preset>();
+    // 分组独立实体：在「分组管理」里创建/重命名/删除，新增标签时下拉选择；
+    // 分组可以暂时没有预设（此前分组只隐式存在于预设字段里，必须先建带分组的标签才能有组）
+    public List<string> groups = new List<string>();
     public List<LabelList> lists = new List<LabelList>();
     public string activeListId = "list_daily";
     public LayoutSettings layout = new LayoutSettings();

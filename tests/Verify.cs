@@ -731,10 +731,21 @@ internal static class Verify
       logicCs.IndexOf("row.GetPreferredSize(Size.Empty).Height + row.Padding.Top + row.Padding.Bottom;") >= 0 &&
       logicCs.IndexOf("chips.AutoSize = false;") >= 0 &&
       logicCs.IndexOf("DataGridViewEditMode.EditOnEnter") >= 0 &&
-      logicCs.IndexOf("TextAlign = ContentAlignment.MiddleRight, Dock = DockStyle.Fill, AutoEllipsis") >= 0 &&
+      logicCs.IndexOf("private sealed class JustifyLabel : Label") >= 0 &&
+      logicCs.IndexOf("t.SetColumnSpan(diyEditor, 2);") >= 0 &&
       logicCs.IndexOf("ed.RowStyles[2].Height = h + 8;") >= 0 &&
       logicCs.IndexOf("t.Height + bar.PreferredSize.Height + 48") >= 0 &&
       logicCs.IndexOf("t.PreferredSize.Height") < 0, "diy编辑器提速");
+    Check("分组独立实体：分组管理可创建 + 编辑标签下拉选择 + 持久化对称读写（源码级）",
+      modelCs2.IndexOf("public List<string> groups = new List<string>();") >= 0 &&
+      storeCs.IndexOf("Json.Get(raw, \"groups\")") >= 0 &&
+      storeCs.IndexOf("d.groups.Add(g)") >= 0 &&
+      logicCs.IndexOf("private List<string> AllGroups()") >= 0 &&
+      logicCs.IndexOf("PresetEditForm.Ask(this, null, AllGroups())") >= 0 &&
+      logicCs.IndexOf("PresetEditForm.Ask(this, p, AllGroups())") >= 0 &&
+      logicCs.IndexOf("group = new WheelCombo { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDown };") >= 0 &&
+      logicCs.IndexOf("Button btnAdd = new Button { Text = \"新增分组\"") >= 0 &&
+      logicCs.IndexOf("int gi = d.groups.IndexOf(oldName);") >= 0, "group entity");
     Check("排版默认值与网页版截图一致：正文3.0 / 粗细500 / 横线分隔符",
       Math.Abs(new LayoutSettings().rowMm - 3.0) < 0.01 &&
       new LayoutSettings().rowWeight == 500 && new LayoutSettings().dateSep == "-" &&

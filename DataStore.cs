@@ -69,6 +69,14 @@ namespace XingYeJiLabel
       v = Json.Get(raw, "presets");
       if (Json.AsList(v) != null)
         foreach (object o in Json.AsList(v)) d.presets.Add(PresetFrom(o));
+      // 分组列表（与 AppData.groups 对称；写入靠 Json.Stringify 反射，读取必须显式补）
+      v = Json.Get(raw, "groups");
+      if (Json.AsList(v) != null)
+        foreach (object o in Json.AsList(v))
+        {
+          string g = Json.Str(o).Trim();
+          if (g.Length > 0 && d.groups.IndexOf(g) < 0) d.groups.Add(g);
+        }
       v = Json.Get(raw, "lists");
       if (Json.AsList(v) != null)
         foreach (object o in Json.AsList(v)) d.lists.Add(ListFrom(o));
