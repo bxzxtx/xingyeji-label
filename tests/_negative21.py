@@ -230,6 +230,24 @@ try:
     shutil.copy(theme_bak, theme)
     os.remove(theme_bak)
     restore()
+    # 17) 退回到 Dpi 自动缩放 + 去掉 DPI-aware → 「dpi strategy」断言应变红
+    prog = os.path.join(root, 'Program.cs')
+    prog_bak = prog + '.ncbak'
+    shutil.copy(prog, prog_bak)
+    p = open(prog, encoding='utf-8').read()
+    p = p.replace('try { SetProcessDPIAware(); } catch { }', '// negative21: no dpi aware')
+    open(prog, 'w', encoding='utf-8').write(p)
+    m = open(main, encoding='utf-8').read()
+    m = m.replace('AutoScaleMode = AutoScaleMode.None;', 'AutoScaleMode = AutoScaleMode.Dpi;')
+    open(main, 'w', encoding='utf-8').write(m)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case17: 期望变红但 VERIFY OK')
+    else:
+        print('case17 变红 OK (dpi strategy)')
+    shutil.copy(prog_bak, prog)
+    os.remove(prog_bak)
+    restore()
 finally:
     restore()
     for f in (logic_bak, main_bak, store_bak, eng_bak):
@@ -243,4 +261,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：16 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：17 个 case 全部证明会变红，还原后复绿')

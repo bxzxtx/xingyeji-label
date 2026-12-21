@@ -473,7 +473,9 @@ namespace XingYeJiLabel
 
     // ---------------- 列表刷新 ----------------
 
-    // chip 字号：中文（全部/生产/开封）在 30px 高按钮里用 8.5pt 避免上下被截，字母/DIY 用 9pt
+    // chip 字号：中文（全部/生产/开封）在 32px 高按钮里用 8.5pt 避免上下被截，字母/DIY 用 9pt。
+    // DPI-aware 后字体按真实 DPI 渲染（125% 下 8.5pt≈14px），字号略降 + 高度留余量可防裁字，
+    // 同时控件不随 DPI 放大，可用空间不被挤压。
     private static float ChipFontSize(string text)
     {
       if (string.IsNullOrEmpty(text)) return 9f;
@@ -489,7 +491,7 @@ namespace XingYeJiLabel
         Text = text,
         // 「全部」两汉字在 9pt 下垂直空间不够会被截：高度 30px + 该按钮单独 8.5pt，宽度仍 58px 居中
         Width = text == "全部" ? 58 : 32,
-        Height = 30,
+        Height = 32,
         TextAlign = ContentAlignment.MiddleCenter,
         FlatStyle = FlatStyle.Flat,
         Margin = new Padding(1),
@@ -526,7 +528,7 @@ namespace XingYeJiLabel
       {
         Text = text,
         Width = text == "全部" ? 58 : 52,
-        Height = 30,
+        Height = 32,
         TextAlign = ContentAlignment.MiddleCenter,
         FlatStyle = FlatStyle.Flat,
         Margin = new Padding(1),
@@ -1636,8 +1638,8 @@ namespace XingYeJiLabel
       StartPosition = FormStartPosition.CenterParent;
       FormBorderStyle = FormBorderStyle.FixedDialog;
       MaximizeBox = false; MinimizeBox = false;
-      AutoScaleDimensions = new SizeF(96F, 96F);   // 显式 96DPI 基线，125%/150% 缩放下整窗按比例放大（同 MainForm）
-      AutoScaleMode = AutoScaleMode.Dpi;
+      // DPI-aware 进程 + 关闭自动缩放：控件保持设计像素，125% 下不整窗放大（同 MainForm）
+      AutoScaleMode = AutoScaleMode.None;
       Font = new Font("Microsoft YaHei UI", 9F);
       ClientSize = new Size(720, 640);   // 加宽：条目网格的「值」列是 Fill 模式，窗口加宽它跟着加宽
       MinimumSize = new Size(700, 300);   // 高度不设下限：开封等行数少的类型按内容自适应（560 下限曾把 10 行内容撑出 ~120px 底部空白）
@@ -2061,7 +2063,9 @@ namespace XingYeJiLabel
       if (formTable == null || formBar == null || !IsHandleCreated) return;
       // 先让主表把 Visible 变化（行塌缩/展开）反映到实际高度，再读 t.Height
       formTable.PerformLayout(this, "Visible");
-      int preferred = formTable.Height + formBar.PreferredSize.Height + 14;
+      TableLayoutPanel t = formTable;
+      FlowLayoutPanel bar = formBar;
+      int preferred = t.Height + bar.PreferredSize.Height + 14;
       int maxH = (Screen.FromControl(this).WorkingArea.Height * 90) / 100;
       if (preferred < 360) preferred = 360;
       if (preferred > maxH) preferred = maxH;
@@ -2363,8 +2367,8 @@ namespace XingYeJiLabel
       StartPosition = FormStartPosition.CenterParent;
       FormBorderStyle = FormBorderStyle.FixedDialog;
       MaximizeBox = false; MinimizeBox = false;
-      AutoScaleDimensions = new SizeF(96F, 96F);   // 显式 96DPI 基线（同 MainForm）
-      AutoScaleMode = AutoScaleMode.Dpi;
+      // DPI-aware 进程 + 关闭自动缩放：控件保持设计像素，125% 下不整窗放大（同 MainForm）
+      AutoScaleMode = AutoScaleMode.None;
       Font = new Font("Microsoft YaHei UI", 9F);
       ClientSize = new Size(560, 320);
 
@@ -2514,8 +2518,8 @@ namespace XingYeJiLabel
       FormBorderStyle = FormBorderStyle.FixedDialog;
       MaximizeBox = false; MinimizeBox = false;
       Font = new Font("Microsoft YaHei UI", 9F);
-      AutoScaleDimensions = new SizeF(96F, 96F);   // 显式 96DPI 基线（同 MainForm）
-      AutoScaleMode = AutoScaleMode.Dpi;
+      // DPI-aware 进程 + 关闭自动缩放：控件保持设计像素，125% 下不整窗放大（同 MainForm）
+      AutoScaleMode = AutoScaleMode.None;
       ClientSize = new Size(360, 320);
 
       Label hint = new Label
@@ -2654,8 +2658,8 @@ namespace XingYeJiLabel
       catch { }
       ClientSize = new Size(680, 480);
       MinimumSize = new Size(620, 430);
-      AutoScaleDimensions = new SizeF(96F, 96F);   // 显式 96DPI 基线（同 MainForm）
-      AutoScaleMode = AutoScaleMode.Dpi;
+      // DPI-aware 进程 + 关闭自动缩放：控件保持设计像素，125% 下不整窗放大（同 MainForm）
+      AutoScaleMode = AutoScaleMode.None;
       StartPosition = FormStartPosition.CenterParent;
 
       if (l != null)

@@ -92,16 +92,16 @@ namespace XingYeJiLabel
       try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location); }
       catch { }
       StartPosition = FormStartPosition.CenterScreen;
-      // 设计尺寸（96DPI 基线）。AutoScaleMode.Dpi 在 125% 屏幕会把下面这些值整体 ×1.25，
-      // 所以真正贴合屏幕的尺寸在 Load 里按工作区 clamp（见 ApplyWindowFit）。
+      // 设计尺寸。程序入口已声明 DPI-aware（SetProcessDPIAware），字体按真实 DPI 渲染保持清晰；
+      // 这里关闭 WinForms 自动缩放，控件尺寸保持设计像素——125% 下不再把整窗 ×1.25 导致
+      // 「什么都放大、可用空间缩水」。贴合屏幕的尺寸在 Load 里按工作区 clamp（见 ApplyWindowFit）。
       MinimumSize = new Size(0, 0);
       Size = new Size(1140, 900);
       Font = new Font("Microsoft YaHei UI", 9F);
-      // 关键：必须显式声明 96DPI 设计基线。此前只设 AutoScaleMode.Dpi 未设 AutoScaleDimensions，
-      // WinForms 按构造时的状态取基线 → 缩放系数恒为 1，子控件像素高度不随系统 125%/150% 缩放，
-      // 而 pt 字号按真实 DPI 变大 → 「全部」按钮、预设卡片等文字下缘被截断（Win7 125% 实测）
-      AutoScaleDimensions = new SizeF(96F, 96F);
-      AutoScaleMode = AutoScaleMode.Dpi;
+      // 关键：AutoScaleMode.None + 进程 DPI-aware。此前用 Dpi+基线 96 在 125% 下整窗 ×1.25，
+      // 加上系统位图虚拟化形成两层放大，窗口/文字/间距全变大、一屏只剩几个字。
+      // 防裁字改由「字号略降 + 控件留尺寸余量」手动保证（见 ChipFontSize / FitDialogHeight）。
+      AutoScaleMode = AutoScaleMode.None;
       KeyPreview = true;
       // Dock=Top 的控件后添加者占据更靠上的位置：先工具条后菜单，保证菜单在最顶、工具条紧随其下
       BuildToolbar();

@@ -229,6 +229,7 @@ internal static class Verify
     string mainCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "MainForm.cs"));
     string logicCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "MainForm.Logic.cs"));
     string themeCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "Theme.cs"));
+    string programCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "Program.cs"));
     Check("所有下拉均换成 WheelCombo（源码级）",
       mainCs.IndexOf("new ComboBox") < 0 && logicCs.IndexOf("new ComboBox") < 0 &&
       mainCs.IndexOf("new WheelCombo") >= 0, "MainForm/Logic.cs");
@@ -785,6 +786,13 @@ internal static class Verify
       themeCs.IndexOf("g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;") < 0 &&
       themeCs.IndexOf("Color.FromArgb(185, 196, 208)") >= 0 &&
       themeCs.IndexOf("Color.FromArgb(229, 234, 240)") < 0, "grid lines");
+    Check("125% 不整窗放大：进程 DPI-aware + WinForms 自动缩放关闭（源码级）",
+      programCs.IndexOf("try { SetProcessDPIAware(); } catch { }") >= 0 &&
+      mainCs.IndexOf("AutoScaleMode = AutoScaleMode.None;") >= 0 &&
+      logicCs.IndexOf("AutoScaleMode = AutoScaleMode.Dpi;") < 0 &&
+      mainCs.IndexOf("AutoScaleDimensions") < 0 &&
+      logicCs.IndexOf("AutoScaleDimensions") < 0 &&
+      logicCs.IndexOf("Height = 32,") >= 0, "dpi strategy");
     Check("排版默认值与网页版截图一致：正文3.0 / 粗细500 / 横线分隔符",
       Math.Abs(new LayoutSettings().rowMm - 3.0) < 0.01 &&
       new LayoutSettings().rowWeight == 500 && new LayoutSettings().dateSep == "-" &&
