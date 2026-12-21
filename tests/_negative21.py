@@ -292,6 +292,18 @@ try:
     else:
         print('case20 变红 OK (list edit search)')
     restore()
+    # 21) 分组批量管理摘掉 → 「group batch manage」断言应变红
+    s = open(logic, encoding='utf-8').read()
+    s = s.replace('foreach (Preset p in moved) p.group = target;', '// negative21: no batch move')
+    s = s.replace('private const string AllKey = "全部预设";', 'private const string AllKey = "ALL";')
+    s = s.replace('GroupManageForm.Ask(this, groups, d.presets,', 'GroupManageForm.Ask(this, groups,')
+    open(logic, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case21: 期望变红但 VERIFY OK')
+    else:
+        print('case21 变红 OK (group batch manage)')
+    restore()
 finally:
     if os.path.exists(theme + '.ncbak19'):
         shutil.copy(theme + '.ncbak19', theme)
@@ -308,4 +320,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：20 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：21 个 case 全部证明会变红，还原后复绿')

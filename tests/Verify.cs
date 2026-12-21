@@ -810,6 +810,16 @@ internal static class Verify
       logicCs.IndexOf("if (MainForm.WebLikeSearch(p, q)) visiblePresets.Add(p);") >= 0 &&
       logicCs.IndexOf("Preset p = e.Index < visiblePresets.Count ? visiblePresets[e.Index] : null;") >= 0 &&
       logicCs.IndexOf("string pname = visiblePresets[i].name;") >= 0, "list edit search");
+    Check("分组管理升级：左栏分组+右栏组内标签+勾选批量移动（源码级）",
+      logicCs.IndexOf("private const string AllKey = \"全部预设\";") >= 0 &&
+      logicCs.IndexOf("private const string NoneKey = \"未分组\";") >= 0 &&
+      logicCs.IndexOf("GroupManageForm.Ask(this, groups, d.presets,") >= 0 &&
+      logicCs.IndexOf("private DataGridView grid;") >= 0 &&
+      logicCs.IndexOf("private ComboBox cmbTarget;") >= 0 &&
+      logicCs.IndexOf("DataGridViewCheckBoxColumn { Name = \"Sel\"") >= 0 &&
+      logicCs.IndexOf("private void MoveChecked()") >= 0 &&
+      logicCs.IndexOf("foreach (Preset p in moved) p.group = target;") >= 0 &&
+      logicCs.IndexOf("lst.SelectedIndexChanged += delegate { RefreshGrid(); };") >= 0, "group batch manage");
     Check("排版默认值与网页版截图一致：正文3.0 / 粗细500 / 横线分隔符",
       Math.Abs(new LayoutSettings().rowMm - 3.0) < 0.01 &&
       new LayoutSettings().rowWeight == 500 && new LayoutSettings().dateSep == "-" &&

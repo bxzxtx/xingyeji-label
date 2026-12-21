@@ -1411,7 +1411,7 @@ namespace XingYeJiLabel
       foreach (Preset p in d.presets)
         if (!string.IsNullOrEmpty(p.group) && groups.IndexOf(p.group) < 0) groups.Add(p.group);
       groups.Sort(string.CompareOrdinal);
-      bool changed = GroupManageForm.Ask(this, groups, delegate(string oldName, string newName)
+      bool changed = GroupManageForm.Ask(this, groups, d.presets, delegate(string oldName, string newName)
       {
         foreach (Preset p in d.presets)
           if (p.group == oldName) p.group = newName;
@@ -2497,22 +2497,31 @@ namespace XingYeJiLabel
 
   internal class GroupManageForm : Form
   {
-    private ListBox lst;
+    private ListBox lst;                 // 左栏：全部预设 / 未分组 / 各分组
+    private DataGridView grid;           // 右栏：当前分组下的预设（勾选批量移动）
+    private ComboBox cmbTarget;          // 批量移动目标分组
     private List<string> groups;
+    private List<Preset> presets;
     private Action<string, string> apply;
-    public static bool Ask(IWin32Window owner, List<string> groups, Action<string, string> apply)
+    private Action markChanged;
+    private const string AllKey = "全部预设";
+    private const string NoneKey = "未分组";
+
+    public static bool Ask(IWin32Window owner, List<string> groups, List<Preset> presets,
+      Action<string, string> apply)
     {
       bool changed = false;
-      using (GroupManageForm f = new GroupManageForm(groups, apply, delegate { changed = true; }))
+      using (GroupManageForm f = new GroupManageForm(groups, presets, apply, delegate { changed = true; }))
       {
         f.ShowDialog(owner);
       }
       return changed;
     }
 
-    private GroupManageForm(List<string> groupNames, Action<string, string> applyFn, Action markChanged)
+    private GroupManageForm(List<string> groupNames, List<Preset> allPresets,
+      Action<string, string> applyFn, Action markChanged)
     {
-      groups = groupNames; apply = applyFn;
+      groups = groupNames; presets = allPresets; apply = applyFn; this.markChanged = markChanged;
       Text = "分组管理";
       StartPosition = FormStartPosition.CenterParent;
       FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -2520,27 +2529,90 @@ namespace XingYeJiLabel
       Font = new Font("Microsoft YaHei UI", 9F);
       // DPI-aware 进程 + 关闭自动缩放：控件保持设计像素，125% 下不整窗放大（同 MainForm）
       AutoScaleMode = AutoScaleMode.None;
-      ClientSize = new Size(360, 320);
+      ClientSize = new Size(860, 560);
+      MinimumSize = new Size(760, 480);
 
       Label hint = new Label
       {
-        Text = "在这里创建、重命名、删除分组；新增/编辑标签时下拉选择分组。\n重命名会同步修改该组全部预设；删除会把该组预设移到「未分组」。",
+        Text = "左栏选分组 → 右栏显示该组标签；勾选多个标签可批量移到目标分组。分组本身可新增/重命名/删除。",
         ForeColor = Color.DimGray,
         Dock = DockStyle.Top,
-        Height = 56,
+        Height = 40,
         Padding = new Padding(10, 8, 10, 0)
       };
 
+      // ---- 左栏：分组列表 ----
       lst = new ListBox();
       lst.Dock = DockStyle.Fill;
       lst.IntegralHeight = false;
+      lst.Items.Add(AllKey);
+      lst.Items.Add(NoneKey);
       foreach (string g in groups) lst.Items.Add(g);
+      lst.SelectedIndex = 0;
 
+      // ---- 右栏：当前分组下的预设（勾选批量移动）----
+      grid = new DataGridView();
+      grid.Dock = DockStyle.Fill;
+      grid.AutoGenerateColumns = false;
+      grid.AllowUserToAddRows = false;
+      grid.AllowUserToDeleteRows = false;
+      grid.RowHeadersVisible = false;
+      grid.AllowUserToResizeRows = false;
+      grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None;
+      grid.RowTemplate.Height = 26;
+      grid.BackgroundColor = Color.White;
+      grid.BorderStyle = BorderStyle.FixedSingle;
+      grid.SelectionMode = DataGridViewSelectionMode.CellSelect;
+      grid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "Sel", HeaderText = "选", Width = 36 });
+      grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "PName", HeaderText = "标签名称", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, ReadOnly = true });
+      grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "PType", HeaderText = "类型", Width = 60, ReadOnly = true });
+      grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "PGroup", HeaderText = "当前分组", Width = 110, ReadOnly = true });
+      Label capGrid = new Label
+      {
+        Text = "组内标签（勾选后点「移到分组」批量调整）",
+        Dock = DockStyle.Top, Height = 26, ForeColor = Color.DimGray, Padding = new Padding(4, 6, 0, 0)
+      };
+      Panel rightHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(4) };
+      rightHost.Controls.Add(grid);
+      rightHost.Controls.Add(capGrid);
+
+      SplitContainer sc = new SplitContainer
+      {
+        Dock = DockStyle.Fill, Orientation = Orientation.Vertical, SplitterWidth = 6
+      };
+      sc.Panel1.Controls.Add(lst);
+      sc.Panel2.Controls.Add(rightHost);
+      sc.Load += delegate
+      {
+        sc.SplitterDistance = 240;
+        sc.Panel1MinSize = 160;
+        sc.Panel2MinSize = 360;
+      };
+
+      // ---- 批量操作栏（右栏底部）----
+      FlowLayoutPanel batchBar = new FlowLayoutPanel
+      {
+        Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.LeftToRight,
+        WrapContents = false, Padding = new Padding(6, 6, 6, 6)
+      };
+      Button btnAll = new Button { Text = "全选", Width = 64, Height = 30, Margin = new Padding(0, 0, 6, 0) };
+      Button btnNone = new Button { Text = "全不选", Width = 68, Height = 30, Margin = new Padding(0, 0, 6, 0) };
+      cmbTarget = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150, Margin = new Padding(0, 2, 6, 0) };
+      Button btnMove = new Button { Text = "移到分组", Width = 92, Height = 30, Margin = new Padding(0, 0, 6, 0) };
+      btnAll.Click += delegate { SetAllCheck(true); };
+      btnNone.Click += delegate { SetAllCheck(false); };
+      btnMove.Click += delegate { MoveChecked(); };
+      batchBar.Controls.Add(btnAll);
+      batchBar.Controls.Add(btnNone);
+      batchBar.Controls.Add(cmbTarget);
+      batchBar.Controls.Add(btnMove);
+      rightHost.Controls.Add(batchBar);
+
+      // ---- 分组操作栏（窗体底部）----
       FlowLayoutPanel bar = new FlowLayoutPanel();
       bar.Dock = DockStyle.Bottom;
       bar.FlowDirection = FlowDirection.LeftToRight;
       bar.Padding = new Padding(10, 8, 10, 10);
-      // 新增分组：先建组、后建标签（此前分组只能在建标签时顺手填出来）
       TextBox txtNew = new TextBox { Width = 130, Margin = new Padding(3, 7, 0, 3) };
       Button btnAdd = new Button { Text = "新增分组", Width = 80, Height = 30, Margin = new Padding(8, 3, 0, 3) };
       Button btnRename = new Button { Text = "重命名", Width = 80, Height = 30, Margin = new Padding(8, 3, 0, 3) };
@@ -2551,36 +2623,45 @@ namespace XingYeJiLabel
       {
         string nn = txtNew.Text.Trim();
         if (nn.Length == 0) { MessageBox.Show(this, "请填写分组名称。", "分组管理"); return; }
+        if (nn == AllKey || nn == NoneKey) { MessageBox.Show(this, "分组名不能与系统项重名。", "分组管理"); return; }
         if (groups.IndexOf(nn) >= 0) { MessageBox.Show(this, "分组「" + nn + "」已存在。", "分组管理"); return; }
         groups.Add(nn);
         lst.Items.Add(nn);
         txtNew.Text = "";
+        RebuildTargets(nn);
         markChanged();
       };
       btnRename.Click += delegate
       {
-        string old = Selected();
-        if (old == null) { MessageBox.Show(this, "请先选中一个分组。", "分组管理"); return; }
+        string old = SelectedGroup();
+        if (old == null) { MessageBox.Show(this, "请先在左栏选中一个分组。", "分组管理"); return; }
         string nn = PromptInput(this, "把分组「" + old + "」重命名为：", old);
         if (nn == null || nn.Trim().Length == 0 || nn.Trim() == old) return;
         nn = nn.Trim();
+        if (nn == AllKey || nn == NoneKey) { MessageBox.Show(this, "分组名不能与系统项重名。", "分组管理"); return; }
         if (groups.IndexOf(nn) >= 0) { MessageBox.Show(this, "分组「" + nn + "」已存在。", "分组管理"); return; }
         apply(old, nn);
-        groups[lst.SelectedIndex] = nn;
+        groups[lst.SelectedIndex - 2] = nn;
         lst.Items[lst.SelectedIndex] = nn;
+        RebuildTargets(null);
+        RefreshGrid();
         markChanged();
       };
       btnDel.Click += delegate
       {
-        string old = Selected();
-        if (old == null) { MessageBox.Show(this, "请先选中一个分组。", "分组管理"); return; }
-        if (MessageBox.Show(this, "删除分组「" + old + "」？\n该组预设会移到「未分组」，预设本身不删除。",
+        string old = SelectedGroup();
+        if (old == null) { MessageBox.Show(this, "请先在左栏选中一个分组。", "分组管理"); return; }
+        if (MessageBox.Show(this, "删除分组「" + old + "」？\n该组标签会移到「未分组」，标签本身不删除。",
           "确认删除", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         apply(old, "");
-        groups.RemoveAt(lst.SelectedIndex);
+        groups.RemoveAt(lst.SelectedIndex - 2);
         lst.Items.RemoveAt(lst.SelectedIndex);
+        lst.SelectedIndex = 1;   // 切到未分组
+        RebuildTargets(null);
+        RefreshGrid();
         markChanged();
       };
+      lst.SelectedIndexChanged += delegate { RefreshGrid(); };
 
       bar.Controls.Add(txtNew);
       bar.Controls.Add(btnAdd);
@@ -2589,15 +2670,83 @@ namespace XingYeJiLabel
       bar.Controls.Add(btnClose);
       CancelButton = btnClose;
 
-      Controls.Add(lst);
+      Controls.Add(sc);
       Controls.Add(hint);
       Controls.Add(bar);
+      RebuildTargets(null);
+      RefreshGrid();
       Theme.Apply(this);
     }
 
-    private string Selected()
+    // 左栏选中项对应的真实分组名；系统项（全部/未分组）返回 null
+    private string SelectedGroup()
     {
-      return lst.SelectedIndex >= 0 ? (string)lst.Items[lst.SelectedIndex] : null;
+      int i = lst.SelectedIndex;
+      if (i < 2) return null;
+      return groups[i - 2];
+    }
+
+    // 重建「移到分组」下拉项：未分组 + 各分组，尽量保持选中
+    private void RebuildTargets(string keep)
+    {
+      string cur = keep != null ? keep : (cmbTarget.SelectedIndex >= 0 && cmbTarget.SelectedIndex < cmbTarget.Items.Count
+        ? (string)cmbTarget.Items[cmbTarget.SelectedIndex] : null);
+      cmbTarget.Items.Clear();
+      cmbTarget.Items.Add(NoneKey);
+      foreach (string g in groups) cmbTarget.Items.Add(g);
+      int idx = cur == null ? -1 : cmbTarget.Items.IndexOf(cur);
+      cmbTarget.SelectedIndex = idx >= 0 ? idx : 0;
+    }
+
+    // 按左栏选中项刷新右栏标签列表
+    private List<Preset> visible = new List<Preset>();
+    private void RefreshGrid()
+    {
+      int i = lst.SelectedIndex;
+      string filter = i == 1 ? "" : (i >= 2 ? groups[i - 2] : null);   // null=全部
+      visible.Clear();
+      foreach (Preset p in presets)
+      {
+        string pg = p.group == null ? "" : p.group;
+        if (filter != null && pg != filter) continue;
+        visible.Add(p);
+      }
+      grid.Rows.Clear();
+      foreach (Preset p in visible)
+      {
+        string t = p.t == "open" ? "开封" : (p.t == "diy" ? "DIY" : "生产");
+        grid.Rows.Add(new object[] { false, p.name, t, p.group == null ? "" : p.group });
+      }
+    }
+
+    private void SetAllCheck(bool on)
+    {
+      for (int i = 0; i < grid.Rows.Count; i++)
+        grid.Rows[i].Cells["Sel"].Value = on;
+    }
+
+    // 把勾选的标签批量移到目标分组
+    private void MoveChecked()
+    {
+      if (cmbTarget.SelectedIndex < 0) { MessageBox.Show(this, "请先选择目标分组。", "分组管理"); return; }
+      string target = (string)cmbTarget.Items[cmbTarget.SelectedIndex];
+      if (target == NoneKey) target = "";
+      List<Preset> moved = new List<Preset>();
+      for (int i = 0; i < grid.Rows.Count && i < visible.Count; i++)
+      {
+        object v = grid.Rows[i].Cells["Sel"].Value;
+        if (v != null && (bool)v) moved.Add(visible[i]);
+      }
+      if (moved.Count == 0) { MessageBox.Show(this, "请先勾选要移动的标签。", "分组管理"); return; }
+      foreach (Preset p in moved) p.group = target;
+      markChanged();
+      RefreshGrid();
+      StatusMoved(moved.Count, target == "" ? NoneKey : target);
+    }
+
+    private void StatusMoved(int n, string target)
+    {
+      MessageBox.Show(this, "已把 " + n + " 个标签移到「" + target + "」。", "分组管理");
     }
 
     // 轻量输入对话框（返回 null 表示取消）
