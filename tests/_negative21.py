@@ -194,6 +194,23 @@ try:
     else:
         print('case14 变红 OK (screenshot fixes)')
     restore()
+    # 15) Win7 125% 实拍修复摘掉：主窗贴合/三栏百分比/类型标签宽度/DIY 高度重算 → 断言应变红
+    s = open(logic, encoding='utf-8').read()
+    s = s.replace('type.SelectedIndexChanged += delegate { ApplyTypeRows(); FitDialogHeight(); };',
+                  'type.SelectedIndexChanged += delegate { ApplyTypeRows(); };')
+    s = s.replace('TextRenderer.MeasureText(tag, fTag, new Size(int.MaxValue, headH), flags).Width\n                   + Math.Max(6, (int)(10 * s));',
+                  'Math.Max(26, (int)(32 * s));')
+    open(logic, 'w', encoding='utf-8').write(s)
+    m = open(main, encoding='utf-8').read()
+    m = m.replace('Load += delegate { ApplyWindowFit(); ApplySplitterLayout(); };',
+                  'Load += delegate { ApplySplitterLayout(); };')
+    open(main, 'w', encoding='utf-8').write(m)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case15: 期望变红但 VERIFY OK')
+    else:
+        print('case15 变红 OK (win7 125 percent fixes)')
+    restore()
 finally:
     restore()
     for f in (logic_bak, main_bak, store_bak, eng_bak):
@@ -207,4 +224,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：14 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：15 个 case 全部证明会变红，还原后复绿')

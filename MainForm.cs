@@ -92,7 +92,9 @@ namespace XingYeJiLabel
       try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location); }
       catch { }
       StartPosition = FormStartPosition.CenterScreen;
-      MinimumSize = new Size(1080, 760);
+      // 设计尺寸（96DPI 基线）。AutoScaleMode.Dpi 在 125% 屏幕会把下面这些值整体 ×1.25，
+      // 所以真正贴合屏幕的尺寸在 Load 里按工作区 clamp（见 ApplyWindowFit）。
+      MinimumSize = new Size(0, 0);
       Size = new Size(1140, 900);
       Font = new Font("Microsoft YaHei UI", 9F);
       // 关键：必须显式声明 96DPI 设计基线。此前只设 AutoScaleMode.Dpi 未设 AutoScaleDimensions，
@@ -113,7 +115,29 @@ namespace XingYeJiLabel
       // 分隔条初始位置必须放在 Load（句柄已建、首帧绘制之前）完成。
       // 原实现在 OnShown 里 BeginInvoke 改 3 个 SplitterDistance：窗口先按默认位置显示一次，
       // 再连续重排三次，肉眼就是「翻书式」连闪。Load 阶段完成则首帧即最终布局。
-      Load += delegate { ApplySplitterLayout(); };
+      Load += delegate { ApplyWindowFit(); ApplySplitterLayout(); };
+    }
+
+    // 主窗体尺寸贴合屏幕：设计尺寸 1140×900 在 125%/150% DPI 下会被自动放大到
+    // 1425×1125 / 1710×1350，Win7 常见 1366×768 屏幕直接超出高度、宽度也过宽，
+    // 三栏比例跟着失衡。这里在句柄创建后按工作区取 90% 上限，最小尺寸也随屏幕收缩。
+    private void ApplyWindowFit()
+    {
+      try
+      {
+        Rectangle wa = Screen.FromControl(this).WorkingArea;
+        // 88% 工作区且物理像素封顶：大屏上不无限变宽，小屏（Win7 1366×768 @125%）不超屏
+        int w = Math.Min(ClientSize.Width, Math.Min((wa.Width * 88) / 100, 1280));
+        int h = Math.Min(ClientSize.Height, Math.Min((wa.Height * 88) / 100, 860));
+        if (w < 900) w = Math.Min(900, wa.Width - 20);
+        if (h < 600) h = Math.Min(600, wa.Height - 20);
+        ClientSize = new Size(Math.Min(w, wa.Width - 16), Math.Min(h, wa.Height - 16));
+        // 最小尺寸不能大于当前工作区，否则 125% 下窗口无法缩小到屏幕内
+        int minW = Math.Min(900, ClientSize.Width - 40);
+        int minH = Math.Min(600, ClientSize.Height - 40);
+        MinimumSize = new Size(Math.Max(640, minW), Math.Max(480, minH));
+      }
+      catch { }
     }
 
     // 顶部工具条：打印机放在第一眼就能看见的位置，不再藏进「排版设置」里。

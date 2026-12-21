@@ -762,6 +762,23 @@ internal static class Verify
       // 条目网格列宽：类型列 66（52 在 125% 下「段落」→「段...」）、字号列 64
       logicCs.IndexOf("cKind.HeaderText = \"类型\"; cKind.Width = 66;") >= 0 &&
       logicCs.IndexOf("cMm.Width = 64;") >= 0, "screenshot fixes");
+    Check("Win7 125% 实拍修复：主窗按工作区贴合 + 三栏百分比 + 类型标签实测宽度 + DIY 切换重算高度（源码级）",
+      // 主窗：Load 里按工作区 clamp，最小尺寸随屏幕收缩，不再写死 1080×760 下限
+      mainCs.IndexOf("private void ApplyWindowFit()") >= 0 &&
+      mainCs.IndexOf("Load += delegate { ApplyWindowFit(); ApplySplitterLayout(); };") >= 0 &&
+      mainCs.IndexOf("Math.Min((wa.Width * 88) / 100, 1280)") >= 0 &&
+      mainCs.IndexOf("MinimumSize = new Size(1080, 760);") < 0 &&
+      // 三栏：按百分比分配，不再固定 290 / 420 像素
+      logicCs.IndexOf("int left = (ow * 26) / 100;") >= 0 &&
+      logicCs.IndexOf("int preview = (rw * 32) / 100;") >= 0 &&
+      logicCs.IndexOf("outerSplit.SplitterDistance = Math.Min(290") < 0 &&
+      // 预设库类型标签：按字体实测宽度分配，不再写死 32*s
+      logicCs.IndexOf("TextRenderer.MeasureText(tag, fTag, new Size(int.MaxValue, headH), flags).Width") >= 0 &&
+      logicCs.IndexOf("int tagW = Math.Max(26, (int)(32 * s));") < 0 &&
+      // DIY 切换：类型变化后重算弹窗高度，消除滚动条
+      logicCs.IndexOf("private void FitDialogHeight()") >= 0 &&
+      logicCs.IndexOf("type.SelectedIndexChanged += delegate { ApplyTypeRows(); FitDialogHeight(); };") >= 0 &&
+      logicCs.IndexOf("formTable.PerformLayout(this, \"Visible\");") >= 0, "win7 125% fixes");
     Check("排版默认值与网页版截图一致：正文3.0 / 粗细500 / 横线分隔符",
       Math.Abs(new LayoutSettings().rowMm - 3.0) < 0.01 &&
       new LayoutSettings().rowWeight == 500 && new LayoutSettings().dateSep == "-" &&

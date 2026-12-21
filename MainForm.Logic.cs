@@ -698,7 +698,11 @@ namespace XingYeJiLabel
       using (Font fHead = new Font("Microsoft YaHei", 9f, FontStyle.Bold))
       using (Font fInfo = new Font("Microsoft YaHei", 8.5f))
       {
-        int tagW = Math.Max(26, (int)(32 * s));
+        // 按实际字体测量标签宽度：写死 32*s 在 125% DPI 下装不下「生产 / 开封 / DIY」，
+        // 实测只剩首字+省略号（Win7 截图反馈）。下面按真实渲染宽度 + 余量分配，随 DPI 自适应。
+        int tagW = TextRenderer.MeasureText(tag, fTag, new Size(int.MaxValue, headH), flags).Width
+                   + Math.Max(6, (int)(10 * s));
+        if (tagW > e.Bounds.Width / 2) tagW = e.Bounds.Width / 2;   // 极窄栏兜底，保证品名还有空间
         TextRenderer.DrawText(e.Graphics, tag, fTag,
           new Rectangle(e.Bounds.X + pad, headY, tagW, headH), typeColor, flags);
         TextRenderer.DrawText(e.Graphics, head, fHead,
@@ -974,20 +978,25 @@ namespace XingYeJiLabel
         outerSplit.SuspendLayout();
         rightSplit.SuspendLayout();
         previewSplit.SuspendLayout();
-        if (outerSplit.Width > outerSplit.Panel2MinSize + 240)
+        // 三栏宽度一律按当前实际宽度的百分比分配。此前用固定像素（左 290 / 右 420），
+        // 125% 缩放下像素被放大而窗口可用宽度没等比增加，三栏比例严重失衡（截图反馈）。
+        int ow = outerSplit.Width;
+        if (ow > 640)
         {
-          outerSplit.Panel1MinSize = 260;
-          outerSplit.Panel2MinSize = 560;
-          // 左栏默认约 290px，右半（中栏+右栏）占其余
-          outerSplit.SplitterDistance = Math.Min(290, outerSplit.Width - outerSplit.Panel2MinSize);
+          int left = (ow * 26) / 100;             // 左栏（预设库/清单库）约 26%
+          outerSplit.Panel1MinSize = Math.Min(left, (ow * 22) / 100);
+          outerSplit.Panel2MinSize = (ow * 55) / 100;
+          outerSplit.SplitterDistance = Math.Max(outerSplit.Panel1MinSize,
+            Math.Min(left, ow - outerSplit.Panel2MinSize));
         }
-        if (rightSplit.Width > rightSplit.Panel2MinSize + 260)
+        int rw = rightSplit.Width;
+        if (rw > 560)
         {
-          rightSplit.Panel1MinSize = 260;
-          rightSplit.Panel2MinSize = 320;
-          // 右栏（打印预览）默认约 420px，多余宽度留给中间队列区
-          int wantRight = Math.Min(420, rightSplit.Width - rightSplit.Panel1MinSize - rightSplit.SplitterWidth);
-          rightSplit.SplitterDistance = Math.Max(rightSplit.Panel1MinSize, rightSplit.Width - wantRight);
+          int preview = (rw * 32) / 100;          // 右栏（打印预览）约 32%，中间队列区约 68%
+          rightSplit.Panel1MinSize = (rw * 40) / 100;
+          rightSplit.Panel2MinSize = Math.Min(preview, (rw * 25) / 100);
+          rightSplit.SplitterDistance = Math.Max(rightSplit.Panel1MinSize,
+            Math.Min(rw - preview, rw - rightSplit.Panel2MinSize - rightSplit.SplitterWidth));
         }
         if (previewSplit.Height > 320)
         {
@@ -1603,6 +1612,8 @@ namespace XingYeJiLabel
     private CheckBox chkDiyCenter, chkDiyVert, chkDiyBold;
     private NumericUpDown numDiyMm;
     private Control diyEditorCtl;
+    private TableLayoutPanel formTable;   // 主表：类型切换后要按其新高度重算窗口高度
+    private FlowLayoutPanel formBar;
     private bool diyBusy;   // 值格联动重算的防递归标志
     public Preset Value { get { return result; } }
     private Preset result;
@@ -1933,7 +1944,7 @@ namespace XingYeJiLabel
       t.RowCount = r + 1;
       t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-      type.SelectedIndexChanged += delegate { ApplyTypeRows(); };
+      type.SelectedIndexChanged += delegate { ApplyTypeRows(); FitDialogHeight(); };
       ApplyTypeRows();
       Theme.Apply(this);
 
@@ -2008,6 +2019,8 @@ namespace XingYeJiLabel
       Controls.Add(bar);
       AcceptButton = ok;
       CancelButton = cancel;
+      formTable = t;
+      formBar = bar;
 
       this.Load += delegate
       {
@@ -2023,13 +2036,7 @@ namespace XingYeJiLabel
           if (w > maxLbl) maxLbl = w;
         }
         t.ColumnStyles[0] = new ColumnStyle(SizeType.Absolute, Math.Min(maxLbl, 190));
-        // t 是 AutoSize+Dock=Top，布局完成后 t.Height 就是内容高度；
-        // 不要用 t.PreferredSize——那会强制整棵嵌套树（含 DataGridView）再做一次全量测量
-        int preferred = t.Height + bar.PreferredSize.Height + 14;
-        int maxH = (Screen.FromControl(this).WorkingArea.Height * 85) / 100;
-        if (preferred < 360) preferred = 360;
-        if (preferred > maxH) preferred = maxH;
-        this.ClientSize = new Size(this.ClientSize.Width, preferred);
+        FitDialogHeight();
       };
       t.ResumeLayout(false);          // 主表一次布局
       diyEditor.ResumeLayout(false);  // 条目编辑器一次布局
@@ -2044,6 +2051,21 @@ namespace XingYeJiLabel
       bool open = type != null && type.SelectedIndex == 1;
       autoExpiry.Text = DateUtil.AddSpan(dateField.Text.Trim(), n, u) +
         (open ? "" : "（" + n + unitLabel + "）");
+    }
+
+    // 弹窗高度 = 内容高度 + 按钮栏 + 余量，封顶屏幕工作区 90%。
+    // 类型切换后必须重算：切到 DIY 时条目编辑器显示，内容变高但 ClientSize 不变会出现滚动条
+    // （Win7 截图反馈：新增标签切 DIY 后右侧/底部各多一条滚动条）。
+    private void FitDialogHeight()
+    {
+      if (formTable == null || formBar == null || !IsHandleCreated) return;
+      // 先让主表把 Visible 变化（行塌缩/展开）反映到实际高度，再读 t.Height
+      formTable.PerformLayout(this, "Visible");
+      int preferred = formTable.Height + formBar.PreferredSize.Height + 14;
+      int maxH = (Screen.FromControl(this).WorkingArea.Height * 90) / 100;
+      if (preferred < 360) preferred = 360;
+      if (preferred > maxH) preferred = maxH;
+      if (ClientSize.Height != preferred) ClientSize = new Size(ClientSize.Width, preferred);
     }
 
     // 类型切换：显示/隐藏对应行（TLP AutoSize 行的两个单元格控件都隐藏时行高塌缩为 0）
