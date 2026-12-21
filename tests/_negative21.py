@@ -317,6 +317,19 @@ try:
     else:
         print('case22 变红 OK (button bars layout)')
     restore()
+    # 23) 排版设置右下角裁切修复摘掉 → 「layout page right corner」断言应变红
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft',
+                  'AutoSize = true, Dock = DockStyle.Fill')
+    s = s.replace('TableLayoutPanel actions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1',
+                  'FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false')
+    open(main, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case23: 期望变红但 VERIFY OK')
+    else:
+        print('case23 变红 OK (layout page right corner)')
+    restore()
 finally:
     if os.path.exists(theme + '.ncbak19'):
         shutil.copy(theme + '.ncbak19', theme)
@@ -333,4 +346,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：22 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：23 个 case 全部证明会变红，还原后复绿')

@@ -832,6 +832,11 @@ internal static class Verify
       mainCs.IndexOf("TableLayoutPanel qtyPanel = new TableLayoutPanel();") >= 0 && // 份数行（截图处）
       mainCs.IndexOf("qtyPanel.Controls.Add(btnDelPreset2, 4, 0);") >= 0 &&
       mainCs.IndexOf("FlowLayoutPanel qtyPanel") < 0, "button bars layout");
+    Check("排版设置右下角裁切修复：CheckBox 不 AutoSize、恢复默认按钮撑满列",
+      mainCs.IndexOf("AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft") >= 0 &&
+      mainCs.IndexOf("private static CheckBox Cb(string text) { return new CheckBox { Text = text, AutoSize = true") < 0 &&
+      mainCs.IndexOf("TableLayoutPanel actions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1") >= 0 &&
+      mainCs.IndexOf("FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false") < 0, "layout page right corner");
     Check("排版默认值与网页版截图一致：正文3.0 / 粗细500 / 横线分隔符",
       Math.Abs(new LayoutSettings().rowMm - 3.0) < 0.01 &&
       new LayoutSettings().rowWeight == 500 && new LayoutSettings().dateSep == "-" &&

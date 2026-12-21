@@ -1032,8 +1032,8 @@ namespace XingYeJiLabel
       cmbDateSep = new WheelCombo { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
       cmbDateSep.Items.AddRange(new object[] { "点（.）", "横线（-）", "斜线（/）", "年月日" });
 
-      FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
-      actions.Controls.Add(MakeBtn("恢复默认", 90, delegate
+      // 恢复默认按钮：撑满右控件列（原 FlowLayoutPanel 固定 90px 宽，窄列里被裁/贴边）
+      Button btnRestore = MakeBtn("恢复默认", 90, delegate
       {
         if (MessageBox.Show("恢复全部排版默认值？", "确认", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
         {
@@ -1041,7 +1041,13 @@ namespace XingYeJiLabel
           // Reset 后直接 BindLayout() 把默认值刷进控件即可。
           d.layout.Reset(); BindLayout(); RefreshPreview(); Save();
         }
-      }));
+      });
+      btnRestore.Dock = DockStyle.Fill;
+      btnRestore.Margin = new Padding(2);
+      TableLayoutPanel actions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 1, Margin = new Padding(0) };
+      actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+      actions.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+      actions.Controls.Add(btnRestore, 0, 0);
 
       // 两列参数：纸张预设/字体各占一整行（下拉长文案不挤压右侧），行内控件垂直居中
       TableLayoutPanel t = Table2(13);
@@ -1183,7 +1189,10 @@ namespace XingYeJiLabel
     }
 
     private static TextBox Tb() { return new TextBox { Dock = DockStyle.Fill, Margin = new Padding(2) }; }
-    private static CheckBox Cb(string text) { return new CheckBox { Text = text, AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(4, 6, 2, 2) }; }
+    // AutoSize + Dock=Fill 会互相打架：AutoSize 按文字理想宽度算、Dock 又拉伸，
+    // 窄列里 CheckBox 文字被裁（截图「显示标签边框」→「显示标」）。
+    // 去掉 AutoSize，纯 Fill + 左对齐，文字随列宽完整显示。
+    private static CheckBox Cb(string text) { return new CheckBox { Text = text, AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(4, 0, 2, 2) }; }
 
     private static NumericUpDown Num(double min, double max, double val, int dec)
     {
