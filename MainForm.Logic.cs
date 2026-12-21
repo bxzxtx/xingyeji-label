@@ -994,9 +994,9 @@ namespace XingYeJiLabel
         int rw = rightSplit.Width;
         if (rw > 560)
         {
-          int preview = (rw * 32) / 100;          // 右栏（打印预览）约 32%，中间队列区约 68%
-          rightSplit.Panel1MinSize = (rw * 40) / 100;
-          rightSplit.Panel2MinSize = Math.Min(preview, (rw * 25) / 100);
+          int preview = (rw * 45) / 100;          // 右栏（打印预览）约 45%，中间队列区约 55%
+          rightSplit.Panel1MinSize = (rw * 35) / 100;
+          rightSplit.Panel2MinSize = Math.Min(preview, (rw * 32) / 100);
           rightSplit.SplitterDistance = Math.Max(rightSplit.Panel1MinSize,
             Math.Min(rw - preview, rw - rightSplit.Panel2MinSize - rightSplit.SplitterWidth));
         }

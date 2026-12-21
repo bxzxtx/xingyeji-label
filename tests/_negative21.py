@@ -248,6 +248,19 @@ try:
     shutil.copy(prog_bak, prog)
     os.remove(prog_bak)
     restore()
+    # 18) 三栏比例退回「中间宽右侧窄」→ 「split ratio」断言应变红
+    s = open(logic, encoding='utf-8').read()
+    s = s.replace('int preview = (rw * 45) / 100;', 'int preview = (rw * 32) / 100;')
+    s = s.replace('rightSplit.Panel1MinSize = (rw * 35) / 100;', 'rightSplit.Panel1MinSize = (rw * 40) / 100;')
+    s = s.replace('rightSplit.Panel2MinSize = Math.Min(preview, (rw * 32) / 100);',
+                  'rightSplit.Panel2MinSize = Math.Min(preview, (rw * 25) / 100);')
+    open(logic, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case18: 期望变红但 VERIFY OK')
+    else:
+        print('case18 变红 OK (split ratio)')
+    restore()
 finally:
     restore()
     for f in (logic_bak, main_bak, store_bak, eng_bak):
@@ -261,4 +274,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：17 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：18 个 case 全部证明会变红，还原后复绿')

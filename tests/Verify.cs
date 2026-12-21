@@ -793,6 +793,11 @@ internal static class Verify
       mainCs.IndexOf("AutoScaleDimensions") < 0 &&
       logicCs.IndexOf("AutoScaleDimensions") < 0 &&
       logicCs.IndexOf("Height = 32,") >= 0, "dpi strategy");
+    Check("默认三栏比例：中间 55% / 右侧预览 45%（右侧不再过窄）",
+      logicCs.IndexOf("int preview = (rw * 45) / 100;") >= 0 &&
+      logicCs.IndexOf("rightSplit.Panel1MinSize = (rw * 35) / 100;") >= 0 &&
+      logicCs.IndexOf("rightSplit.Panel2MinSize = Math.Min(preview, (rw * 32) / 100);") >= 0 &&
+      logicCs.IndexOf("int preview = (rw * 32) / 100;") < 0, "split ratio");
     Check("排版默认值与网页版截图一致：正文3.0 / 粗细500 / 横线分隔符",
       Math.Abs(new LayoutSettings().rowMm - 3.0) < 0.01 &&
       new LayoutSettings().rowWeight == 500 && new LayoutSettings().dateSep == "-" &&
