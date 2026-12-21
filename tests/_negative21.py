@@ -279,6 +279,19 @@ try:
     restore()
     shutil.copy(tb19, theme)
     os.remove(tb19)
+    # 20) 编辑清单搜索功能摘掉 → 「list edit search」断言应变红
+    s = open(logic, encoding='utf-8').read()
+    s = s.replace('internal static bool WebLikeSearch(Preset p, string q)', 'private static bool WebLikeSearch(Preset p, string q)')
+    s = s.replace('if (MainForm.WebLikeSearch(p, q)) visiblePresets.Add(p);', 'visiblePresets.Add(p);')
+    s = s.replace('Preset p = e.Index < visiblePresets.Count ? visiblePresets[e.Index] : null;',
+                  'Preset p = e.Index < presets.Count ? presets[e.Index] : null;')
+    open(logic, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case20: 期望变红但 VERIFY OK')
+    else:
+        print('case20 变红 OK (list edit search)')
+    restore()
 finally:
     if os.path.exists(theme + '.ncbak19'):
         shutil.copy(theme + '.ncbak19', theme)
@@ -295,4 +308,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：19 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：20 个 case 全部证明会变红，还原后复绿')

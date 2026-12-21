@@ -587,7 +587,7 @@ namespace XingYeJiLabel
 
     // 照搬网页版 filteredPresets：标题包含 → 全拼包含 → 首字母串包含 → 纯字母子序列
     // 网页版：name.includes(q) || full.includes(q) || initials.includes(q) || /^[a-z]+$/.test(q) && isSubSeq(q, initials)
-    private static bool WebLikeSearch(Preset p, string q)
+    internal static bool WebLikeSearch(Preset p, string q)
     {
       if (q.Length == 0) return true;
       if (p.name != null && p.name.ToLowerInvariant().IndexOf(q) >= 0) return true;
@@ -2635,9 +2635,11 @@ namespace XingYeJiLabel
   internal class ListEditForm : Form
   {
     private TextBox name;
+    private TextBox presetSearch;              // 预设库搜索框（名称/全拼/首字母）
     private DataGridView grid;
     private ListBox lstPresets;
     private List<Preset> presets;
+    private List<Preset> visiblePresets = new List<Preset>();  // 当前过滤结果，ListBox 索引按它取
     private List<ListItem> items = new List<ListItem>();
     private LabelList result;
 
@@ -2716,7 +2718,7 @@ namespace XingYeJiLabel
       // ---- 右栏：预设库 ----
       Label capR = new Label
       {
-        Text = "预设库（双击添加到左侧；已在清单中的不可添加）",
+        Text = "预设库（搜索框可按名称/拼音筛选；双击添加到左侧）",
         Dock = DockStyle.Top, Height = 24, Padding = new Padding(4, 6, 0, 0), ForeColor = Color.DimGray
       };
       lstPresets = new ListBox();
@@ -2733,7 +2735,7 @@ namespace XingYeJiLabel
         bool sel = (e.State & DrawItemState.Selected) != DrawItemState.None;
         using (SolidBrush bg = new SolidBrush(sel ? Theme.AccentSoft : (e.Index % 2 == 0 ? Theme.Surface : Theme.Stripe)))
           e.Graphics.FillRectangle(bg, r);
-        Preset p = e.Index < presets.Count ? presets[e.Index] : null;
+        Preset p = e.Index < visiblePresets.Count ? visiblePresets[e.Index] : null;
         Color typeColor = p == null ? Theme.Muted :
           (p.t == "open" ? Color.FromArgb(217, 119, 6) : (p.t == "diy" ? Color.FromArgb(124, 58, 237) : Theme.Accent));
         string tag = p == null ? "" : (p.t == "open" ? "开封" : (p.t == "diy" ? "DIY" : "生产"));
@@ -2763,8 +2765,8 @@ namespace XingYeJiLabel
       lstPresets.DoubleClick += delegate
       {
         int i = lstPresets.SelectedIndex;
-        if (i < 0 || i >= presets.Count) return;
-        string pname = presets[i].name;
+        if (i < 0 || i >= visiblePresets.Count) return;
+        string pname = visiblePresets[i].name;
         foreach (ListItem it in items)
           if (it.name == pname) return;   // 已在清单中：忽略，防重复
         items.Add(new ListItem(pname, 1, true));
@@ -2797,9 +2799,14 @@ namespace XingYeJiLabel
           pe.Graphics.DrawLine(pen, x, 0, x, presetHead.Height);
         }
       };
+      // 预设库搜索框：Dock=Top 后添加者更靠上，所以插入顺序 lstPresets→presetHead→presetSearch→capR，
+      // 视觉从上到下为 标题→搜索→表头→列表。
+      presetSearch = new TextBox { Dock = DockStyle.Top, Height = 26, Margin = new Padding(0), ForeColor = Theme.Text };
+      presetSearch.TextChanged += delegate { RefreshRight(); };
       Panel rightHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(4) };
       rightHost.Controls.Add(lstPresets);
       rightHost.Controls.Add(presetHead);
+      rightHost.Controls.Add(presetSearch);
       rightHost.Controls.Add(capR);
 
       SplitContainer sc = new SplitContainer
@@ -2868,9 +2875,17 @@ namespace XingYeJiLabel
 
     private void RefreshRight()
     {
-      lstPresets.Items.Clear();
+      // 按搜索框过滤（复用主界面同一套 WebLikeSearch：名称/全拼/首字母/字母子序列），
+      // 结果同步进 visiblePresets，ListBox 的索引与它一一对应，绘制/双击都按它取。
+      string q = presetSearch == null ? "" : presetSearch.Text.Trim().ToLowerInvariant();
+      visiblePresets.Clear();
       foreach (Preset p in presets)
+        if (MainForm.WebLikeSearch(p, q)) visiblePresets.Add(p);
+      lstPresets.BeginUpdate();
+      lstPresets.Items.Clear();
+      foreach (Preset p in visiblePresets)
         lstPresets.Items.Add(InList(p.name) ? p.name + "（已在清单中）" : p.name);
+      lstPresets.EndUpdate();
     }
 
     private bool InList(string pname)

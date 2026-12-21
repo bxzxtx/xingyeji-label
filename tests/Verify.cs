@@ -361,7 +361,7 @@ internal static class Verify
     Check("条目间距应用于经典版式（源码级）",
       engCs.IndexOf("yPos += rowH + rowGap;") >= 1, "classic rowGap");
     Check("编辑清单改为左右栏：条目只读+加减按钮+预设库双击添加（源码级）",
-      logicCs.IndexOf("预设库（双击添加到左侧；已在清单中的不可添加）") >= 0 &&
+      logicCs.IndexOf("预设库（搜索框可按名称/拼音筛选；双击添加到左侧）") >= 0 &&
       logicCs.IndexOf("p.name + \"（已在清单中）\"") >= 0 &&
       logicCs.IndexOf("if (it.name == pname) return;") >= 0, "list edit two-col");
     Check("编辑清单条目列不再使用下拉（源码级）",
@@ -803,6 +803,13 @@ internal static class Verify
       mainCs.IndexOf("b.Height = 30;") >= 0 &&
       themeCs.IndexOf("TextRenderer.MeasureText(b.Text, b.Font).Width + 16") >= 0 &&
       themeCs.IndexOf("if (b.Width < needW) b.Width = needW;") >= 0, "button text fit");
+    Check("编辑清单预设库搜索：复用 WebLikeSearch + 过滤列表索引不错位（源码级）",
+      logicCs.IndexOf("internal static bool WebLikeSearch(Preset p, string q)") >= 0 &&
+      logicCs.IndexOf("private TextBox presetSearch;") >= 0 &&
+      logicCs.IndexOf("presetSearch.TextChanged += delegate { RefreshRight(); };") >= 0 &&
+      logicCs.IndexOf("if (MainForm.WebLikeSearch(p, q)) visiblePresets.Add(p);") >= 0 &&
+      logicCs.IndexOf("Preset p = e.Index < visiblePresets.Count ? visiblePresets[e.Index] : null;") >= 0 &&
+      logicCs.IndexOf("string pname = visiblePresets[i].name;") >= 0, "list edit search");
     Check("排版默认值与网页版截图一致：正文3.0 / 粗细500 / 横线分隔符",
       Math.Abs(new LayoutSettings().rowMm - 3.0) < 0.01 &&
       new LayoutSettings().rowWeight == 500 && new LayoutSettings().dateSep == "-" &&
