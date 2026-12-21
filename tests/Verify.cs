@@ -798,6 +798,11 @@ internal static class Verify
       logicCs.IndexOf("rightSplit.Panel1MinSize = (rw * 35) / 100;") >= 0 &&
       logicCs.IndexOf("rightSplit.Panel2MinSize = Math.Min(preview, (rw * 32) / 100);") >= 0 &&
       logicCs.IndexOf("int preview = (rw * 32) / 100;") < 0, "split ratio");
+    Check("按钮文字不被截断：MakeBtn 与主题按钮按实测字体宽度自适应",
+      mainCs.IndexOf("TextRenderer.MeasureText(text, f).Width + 18") >= 0 &&
+      mainCs.IndexOf("b.Height = 30;") >= 0 &&
+      themeCs.IndexOf("TextRenderer.MeasureText(b.Text, b.Font).Width + 16") >= 0 &&
+      themeCs.IndexOf("if (b.Width < needW) b.Width = needW;") >= 0, "button text fit");
     Check("排版默认值与网页版截图一致：正文3.0 / 粗细500 / 横线分隔符",
       Math.Abs(new LayoutSettings().rowMm - 3.0) < 0.01 &&
       new LayoutSettings().rowWeight == 500 && new LayoutSettings().dateSep == "-" &&

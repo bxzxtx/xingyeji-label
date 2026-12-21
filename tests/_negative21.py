@@ -261,7 +261,28 @@ try:
     else:
         print('case18 变红 OK (split ratio)')
     restore()
+    # 19) 按钮宽度自适应摘掉 → 「button text fit」断言应变红
+    tb19 = theme + '.ncbak19'
+    shutil.copy(theme, tb19)
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('TextRenderer.MeasureText(text, f).Width + 18', 'width')
+    s = s.replace('b.Height = 30;   // 28→30，给 15px 字体留上下余量', 'b.Height = 28;')
+    open(main, 'w', encoding='utf-8').write(s)
+    t = open(theme, encoding='utf-8').read()
+    t = t.replace('if (b.Width < needW) b.Width = needW;', '// negative21: no width fit')
+    open(theme, 'w', encoding='utf-8').write(t)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case19: 期望变红但 VERIFY OK')
+    else:
+        print('case19 变红 OK (button text fit)')
+    restore()
+    shutil.copy(tb19, theme)
+    os.remove(tb19)
 finally:
+    if os.path.exists(theme + '.ncbak19'):
+        shutil.copy(theme + '.ncbak19', theme)
+        os.remove(theme + '.ncbak19')
     restore()
     for f in (logic_bak, main_bak, store_bak, eng_bak):
         if os.path.exists(f):
@@ -274,4 +295,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：18 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：19 个 case 全部证明会变红，还原后复绿')

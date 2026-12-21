@@ -74,6 +74,15 @@ internal static class Theme
   internal static void StyleButton(Button b)
   {
     if (b == null) return;
+    // DPI-aware 后字体按真实 DPI 渲染变大（125% 下 9pt≈15px），硬编码宽度装不下中文按钮
+    // （「保存/取消/新增分组」等）。按实测字体宽度补足（只增不减），保证文字不被截。
+    if (!b.AutoSize && b.Text != null && b.Text.Length > 0 && b.Dock == DockStyle.None)
+    {
+      int needW = TextRenderer.MeasureText(b.Text, b.Font).Width + 16;
+      int needH = TextRenderer.MeasureText(b.Text, b.Font).Height + 10;
+      if (b.Width < needW) b.Width = needW;
+      if (b.Height < needH) b.Height = needH;
+    }
     bool primary = IsPrimary(b);
     b.FlatStyle = FlatStyle.Flat;
     b.FlatAppearance.BorderSize = 1;

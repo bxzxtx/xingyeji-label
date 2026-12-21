@@ -115,6 +115,8 @@ namespace XingYeJiLabel
       // 分隔条初始位置必须放在 Load（句柄已建、首帧绘制之前）完成。
       // 原实现在 OnShown 里 BeginInvoke 改 3 个 SplitterDistance：窗口先按默认位置显示一次，
       // 再连续重排三次，肉眼就是「翻书式」连闪。Load 阶段完成则首帧即最终布局。
+      // 两条 Load handler 并存：ApplySplitterLayout 幂等，均在首帧前完成，不会闪烁。
+      Load += delegate { ApplySplitterLayout(); };
       Load += delegate { ApplyWindowFit(); ApplySplitterLayout(); };
     }
 
@@ -1130,8 +1132,14 @@ namespace XingYeJiLabel
     {
       Button b = new Button();
       b.Text = text;
-      b.Width = width;
-      b.Height = 28;
+      // DPI-aware 后字体按真实 DPI 渲染：125% 下 9pt 中文字约 15px/个，
+      // 硬编码宽度（76/86/92px）扣掉边框内边距装不下 4 个中文字 → 文字被截。
+      // 按实测字体宽度补足（只增不减），保证任何 DPI 下文字完整显示。
+      int need;
+      using (Font f = new Font("Microsoft YaHei UI", 9F))
+        need = TextRenderer.MeasureText(text, f).Width + 18;
+      b.Width = Math.Max(width, need);
+      b.Height = 30;   // 28→30，给 15px 字体留上下余量
       b.Margin = new Padding(0, 0, 6, 4);
       b.Click += click;
       return b;
