@@ -409,23 +409,16 @@ namespace XingYeJiLabel
       lblPresetCount.Height = 22;
       lblPresetCount.TextAlign = ContentAlignment.MiddleLeft;
 
-      FlowLayoutPanel presetActions = new FlowLayoutPanel();
-      presetActions.Dock = DockStyle.Bottom;
-      presetActions.Height = 68;
-      presetActions.FlowDirection = FlowDirection.LeftToRight;
-      presetActions.WrapContents = true;
-      presetActions.Padding = new Padding(0, 4, 0, 0);
-      presetActions.Controls.Add(MakeBtn("+ 加入队列", 86, delegate { AddSelectedPresetToQueue(); }));
-      presetActions.Controls.Add(MakeBtn("全部加入", 76, delegate { AddFilteredToQueue(); }));
       Button btnNewPreset = MakeBtn("新增", 52, delegate { NewPreset(); });
       Button btnEditPreset = MakeBtn("编辑", 52, delegate { EditPreset(); });
       Button btnGroupMgr = MakeBtn("分组管理", 76, delegate { ManageGroups(); });
       editGated.Add(btnNewPreset);
       editGated.Add(btnEditPreset);
       editGated.Add(btnGroupMgr);
-      presetActions.Controls.Add(btnNewPreset);
-      presetActions.Controls.Add(btnEditPreset);
-      presetActions.Controls.Add(btnGroupMgr);
+      TableLayoutPanel presetActions = MakeBtnBar(DockStyle.Bottom, 68, 3,
+        MakeBtn("+ 加入队列", 86, delegate { AddSelectedPresetToQueue(); }),
+        MakeBtn("全部加入", 76, delegate { AddFilteredToQueue(); }),
+        btnNewPreset, btnEditPreset, btnGroupMgr);
 
       Label lblSearch = new Label();
       lblSearch.Text = "搜索 / 筛选（双击加入队列）";
@@ -494,17 +487,11 @@ namespace XingYeJiLabel
       listActions.Controls.Add(btnAddListQueue);
 
       // 清单编辑条：位于清单列表与标签列表之间（编辑的是“清单”本身，应靠近清单列表）
-      FlowLayoutPanel listEditBar = new FlowLayoutPanel();
-      listEditBar.Dock = DockStyle.Top;
-      listEditBar.Height = 40;
-      listEditBar.WrapContents = false;
-      listEditBar.Padding = new Padding(0, 4, 0, 0);
       Button btnNewList = MakeBtn("新建清单", 126, delegate { NewList(); });
       Button btnEditList = MakeBtn("编辑清单", 126, delegate { EditList(); });
       editGated.Add(btnNewList);
       editGated.Add(btnEditList);
-      listEditBar.Controls.Add(btnNewList);
-      listEditBar.Controls.Add(btnEditList);
+      TableLayoutPanel listEditBar = MakeBtnBar(DockStyle.Top, 40, 2, btnNewList, btnEditList);
 
       Label lblListHint = new Label();
       lblListHint.Text = "点击“选”列勾选/取消，份数可直接改";
@@ -529,17 +516,14 @@ namespace XingYeJiLabel
       lstHistory.HorizontalScrollbar = true;
       lstHistory.DoubleClick += delegate { ReloadHistory(); };
 
-      FlowLayoutPanel histActions = new FlowLayoutPanel();
-      histActions.Dock = DockStyle.Bottom;
-      histActions.Height = 40;
-      histActions.Padding = new Padding(0, 4, 0, 0);
-      histActions.Controls.Add(MakeBtn("重新载入", 86, delegate { ReloadHistory(); }));
-      histActions.Controls.Add(MakeBtn("清空记录", 86, delegate
-      {
-        if (d.history.Count == 0) return;
-        if (MessageBox.Show("清空最近打印记录？", "确认", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-        { d.history.Clear(); RefreshHistory(); Save(); }
-      }));
+      TableLayoutPanel histActions = MakeBtnBar(DockStyle.Bottom, 40, 2,
+        MakeBtn("重新载入", 86, delegate { ReloadHistory(); }),
+        MakeBtn("清空记录", 86, delegate
+        {
+          if (d.history.Count == 0) return;
+          if (MessageBox.Show("清空最近打印记录？", "确认", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+          { d.history.Clear(); RefreshHistory(); Save(); }
+        }));
 
       Label lblHist = new Label();
       lblHist.Text = "双击记录可重新载入到队列";
@@ -634,17 +618,14 @@ namespace XingYeJiLabel
       btnSel.Height = 30;
       btnSel.Click += delegate { PrintWithDialog(); };
 
-      FlowLayoutPanel more = new FlowLayoutPanel();
-      more.Dock = DockStyle.Top;
-      more.Height = 32;
-      more.Padding = new Padding(0, 2, 0, 0);
-      more.Controls.Add(MakeBtn("清空队列", 78, delegate
-      {
-        if (d.queue.Count == 0) return;
-        if (MessageBox.Show("清空打印队列？", "确认", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-        { d.queue.Clear(); RefreshQueue(); Save(); }
-      }));
-      more.Controls.Add(MakeBtn("打印校准页", 92, delegate { PrintCalibration(); }));
+      TableLayoutPanel more = MakeBtnBar(DockStyle.Top, 32, 2,
+        MakeBtn("清空队列", 78, delegate
+        {
+          if (d.queue.Count == 0) return;
+          if (MessageBox.Show("清空打印队列？", "确认", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+          { d.queue.Clear(); RefreshQueue(); Save(); }
+        }),
+        MakeBtn("打印校准页", 92, delegate { PrintCalibration(); }));
 
       actions.Controls.Add(more);
       actions.Controls.Add(btnSel);
@@ -693,14 +674,11 @@ namespace XingYeJiLabel
       previewBox.Resize += delegate { LayoutPreviewBox(); };
       previewBox.Tag = "previewBox";
 
-      FlowLayoutPanel pvBar = new FlowLayoutPanel();
-      pvBar.Dock = DockStyle.Bottom;
-      pvBar.Height = 36;
-      pvBar.Padding = new Padding(0, 4, 0, 0);
-      pvBar.Controls.Add(MakeBtn("缩小", 52, delegate { Zoom(-0.1); }));
-      pvBar.Controls.Add(MakeBtn("适应", 52, delegate { ZoomFit(); }));
-      pvBar.Controls.Add(MakeBtn("放大", 52, delegate { Zoom(0.1); }));
-      pvBar.Controls.Add(MakeBtn("203dpi 点阵预览", 120, delegate { ShowDotPreview(); }));
+      TableLayoutPanel pvBar = MakeBtnBar(DockStyle.Bottom, 64, 2,
+        MakeBtn("缩小", 52, delegate { Zoom(-0.1); }),
+        MakeBtn("适应", 52, delegate { ZoomFit(); }),
+        MakeBtn("放大", 52, delegate { Zoom(0.1); }),
+        MakeBtn("203dpi 点阵预览", 120, delegate { ShowDotPreview(); }));
 
       lblPreviewNote = new Label();
       lblPreviewNote.Dock = DockStyle.Bottom;
@@ -874,16 +852,13 @@ namespace XingYeJiLabel
         if (updating) return;
         CollectDiy(); RefreshPreview(); Save();
       };
-      FlowLayoutPanel diyBar = new FlowLayoutPanel();
-      diyBar.Dock = DockStyle.Bottom;
-      diyBar.Height = 36;
-      diyBar.Padding = new Padding(0, 4, 0, 0);
-      diyBar.Controls.Add(MakeBtn("+ 行", 48, delegate { AddDiyRow(false); }));
-      diyBar.Controls.Add(MakeBtn("+ 段落", 60, delegate { AddDiyRow(true); }));
-      diyBar.Controls.Add(MakeBtn("上移", 48, delegate { MoveDiy(-1); }));
-      diyBar.Controls.Add(MakeBtn("下移", 48, delegate { MoveDiy(1); }));
-      diyBar.Controls.Add(MakeBtn("删除", 48, delegate { DeleteDiy(); }));
-      diyBar.Controls.Add(MakeBtn("示例", 48, delegate { FillDiySample(); }));
+      TableLayoutPanel diyBar = MakeBtnBar(DockStyle.Bottom, 64, 3,
+        MakeBtn("+ 行", 48, delegate { AddDiyRow(false); }),
+        MakeBtn("+ 段落", 60, delegate { AddDiyRow(true); }),
+        MakeBtn("上移", 48, delegate { MoveDiy(-1); }),
+        MakeBtn("下移", 48, delegate { MoveDiy(1); }),
+        MakeBtn("删除", 48, delegate { DeleteDiy(); }),
+        MakeBtn("示例", 48, delegate { FillDiySample(); }));
       panelDiy.Controls.Add(dgvDiy);
       panelDiy.Controls.Add(diyBar);
       panelDiy.Controls.Add(txtDiyTitle);
@@ -894,21 +869,37 @@ namespace XingYeJiLabel
       panelFree.Controls.Add(fmode);
 
       numQty = Num(1, 99, 1, 0);
-      numQty.Width = 60;
-      FlowLayoutPanel qtyPanel = new FlowLayoutPanel();
-      qtyPanel.Dock = DockStyle.Top;
-      qtyPanel.Height = 42;
-      qtyPanel.WrapContents = false;
-      qtyPanel.Padding = new Padding(0, 8, 0, 0);
-      qtyPanel.Controls.Add(new Label { Text = "份数", AutoSize = true, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(0, 8, 6, 0) });
-      qtyPanel.Controls.Add(numQty);
-      qtyPanel.Controls.Add(MakeBtn("+ 加入队列", 92, delegate { AddCurrentToQueue(); }));
+      // 份数输入 + 三个操作按钮：改等宽表格布局（原 FlowLayoutPanel WrapContents=false，
+      // 窄栏里右侧「删除预设」被裁成「删除预」）。份数/输入框固定列，三按钮均分撑满。
+      TableLayoutPanel qtyPanel = new TableLayoutPanel();
+      qtyPanel.Dock = DockStyle.Fill;
+      qtyPanel.ColumnCount = 5;
+      qtyPanel.RowCount = 1;
+      qtyPanel.Margin = Padding.Empty;
+      qtyPanel.Padding = new Padding(0, 6, 0, 0);
+      qtyPanel.ColumnStyles.Clear();
+      qtyPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 40F));
+      qtyPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 62F));
+      for (int qc = 2; qc < 5; qc++) qtyPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / 3));
+      qtyPanel.RowStyles.Clear();
+      qtyPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+      Label qtyLbl = new Label { Text = "份数", AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(0, 8, 0, 0) };
+      numQty.Dock = DockStyle.Fill;
+      qtyPanel.Controls.Add(qtyLbl, 0, 0);
+      qtyPanel.Controls.Add(numQty, 1, 0);
+      Button btnAddQ = MakeBtn("+ 加入队列", 92, delegate { AddCurrentToQueue(); });
       Button btnEditPreset2 = MakeBtn("编辑预设", 76, delegate { EditPreset(); });
       Button btnDelPreset2 = MakeBtn("删除预设", 76, delegate { DeletePreset(); });
       editGated.Add(btnEditPreset2);
       editGated.Add(btnDelPreset2);
-      qtyPanel.Controls.Add(btnEditPreset2);
-      qtyPanel.Controls.Add(btnDelPreset2);
+      qtyPanel.Controls.Add(btnAddQ, 2, 0);
+      qtyPanel.Controls.Add(btnEditPreset2, 3, 0);
+      qtyPanel.Controls.Add(btnDelPreset2, 4, 0);
+      foreach (Control qc2 in qtyPanel.Controls)
+      {
+        Button qb = qc2 as Button;
+        if (qb != null) { qb.Dock = DockStyle.Fill; qb.Margin = new Padding(2, 0, 2, 0); }
+      }
 
       // 固定底部操作条，避免被内容挤没
       Panel bottomBar = new Panel();
@@ -916,8 +907,6 @@ namespace XingYeJiLabel
       bottomBar.Height = 48;
       bottomBar.Padding = new Padding(0, 4, 0, 0);
       bottomBar.Controls.Add(qtyPanel);
-      qtyPanel.Dock = DockStyle.Fill;
-      qtyPanel.Padding = new Padding(0, 6, 0, 0);
 
       // 内容区（可滚动）
       Panel content = new Panel();
@@ -1143,6 +1132,33 @@ namespace XingYeJiLabel
       b.Margin = new Padding(0, 0, 6, 4);
       b.Click += click;
       return b;
+    }
+
+    // 整齐按钮栏：TableLayoutPanel 均分列宽，按钮 Dock=Fill 撑满单元格。
+    // 替代 FlowLayoutPanel 的自动换行/裁切：窄栏里按钮按 cols 分行、等宽铺满，
+    // 不裁字、不参差换行。cols=每行按钮列数，按钮多时自动折成多行。
+    private static TableLayoutPanel MakeBtnBar(DockStyle dock, int height, int cols, params Button[] bs)
+    {
+      TableLayoutPanel t = new TableLayoutPanel();
+      t.Dock = dock;
+      t.Height = height;
+      t.ColumnCount = cols;
+      t.RowCount = (bs.Length + cols - 1) / cols;
+      t.Margin = Padding.Empty;
+      t.Padding = new Padding(0, 2, 0, 2);
+      t.RowStyles.Clear();
+      for (int r = 0; r < t.RowCount; r++)
+        t.RowStyles.Add(new RowStyle(SizeType.Percent, 100F / t.RowCount));
+      t.ColumnStyles.Clear();
+      for (int c = 0; c < cols; c++)
+        t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / cols));
+      for (int i = 0; i < bs.Length; i++)
+      {
+        bs[i].Dock = DockStyle.Fill;
+        bs[i].Margin = new Padding(2, 2, 2, 2);
+        t.Controls.Add(bs[i], i % cols, i / cols);
+      }
+      return t;
     }
 
     private static DataGridView Grid()

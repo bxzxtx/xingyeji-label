@@ -772,7 +772,7 @@ internal static class Verify
       mainCs.IndexOf("MinimumSize = new Size(1080, 760);") < 0 &&
       // 三栏：按百分比分配，不再固定 290 / 420 像素
       logicCs.IndexOf("int left = (ow * 26) / 100;") >= 0 &&
-      logicCs.IndexOf("int preview = (rw * 32) / 100;") >= 0 &&
+      logicCs.IndexOf("int preview = (rw * 45) / 100;") >= 0 &&
       logicCs.IndexOf("outerSplit.SplitterDistance = Math.Min(290") < 0 &&
       // 预设库类型标签：按字体实测宽度分配，不再写死 32*s
       logicCs.IndexOf("TextRenderer.MeasureText(tag, fTag, new Size(int.MaxValue, headH), flags).Width") >= 0 &&
@@ -820,6 +820,18 @@ internal static class Verify
       logicCs.IndexOf("private void MoveChecked()") >= 0 &&
       logicCs.IndexOf("foreach (Preset p in moved) p.group = target;") >= 0 &&
       logicCs.IndexOf("lst.SelectedIndexChanged += delegate { RefreshGrid(); };") >= 0, "group batch manage");
+    Check("按钮栏整齐排版：等宽表格替代 FlowLayoutPanel 自动换行/裁切",
+      mainCs.IndexOf("private static TableLayoutPanel MakeBtnBar(DockStyle dock, int height, int cols, params Button[] bs)") >= 0 &&
+      mainCs.IndexOf("bs[i].Dock = DockStyle.Fill;") >= 0 &&
+      mainCs.IndexOf("MakeBtnBar(DockStyle.Bottom, 68, 3,") >= 0 &&      // 预设库 6 按钮
+      mainCs.IndexOf("MakeBtnBar(DockStyle.Top, 40, 2, btnNewList, btnEditList)") >= 0 && // 清单编辑
+      mainCs.IndexOf("MakeBtnBar(DockStyle.Bottom, 40, 2,") >= 0 &&     // 最近打印
+      mainCs.IndexOf("MakeBtnBar(DockStyle.Top, 32, 2,") >= 0 &&        // 队列更多
+      mainCs.IndexOf("MakeBtnBar(DockStyle.Bottom, 64, 2,") >= 0 &&     // 预览缩放
+      mainCs.IndexOf("MakeBtnBar(DockStyle.Bottom, 64, 3,") >= 0 &&     // DIY 条目
+      mainCs.IndexOf("TableLayoutPanel qtyPanel = new TableLayoutPanel();") >= 0 && // 份数行（截图处）
+      mainCs.IndexOf("qtyPanel.Controls.Add(btnDelPreset2, 4, 0);") >= 0 &&
+      mainCs.IndexOf("FlowLayoutPanel qtyPanel") < 0, "button bars layout");
     Check("排版默认值与网页版截图一致：正文3.0 / 粗细500 / 横线分隔符",
       Math.Abs(new LayoutSettings().rowMm - 3.0) < 0.01 &&
       new LayoutSettings().rowWeight == 500 && new LayoutSettings().dateSep == "-" &&

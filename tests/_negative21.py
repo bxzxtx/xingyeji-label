@@ -304,6 +304,19 @@ try:
     else:
         print('case21 变红 OK (group batch manage)')
     restore()
+    # 22) 按钮栏等宽表格摘掉 → 「button bars layout」断言应变红
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('private static TableLayoutPanel MakeBtnBar(DockStyle dock, int height, int cols, params Button[] bs)',
+                  'private static TableLayoutPanel MakeBtnBarLegacy(DockStyle dock, int height, int cols, params Button[] bs)')
+    s = s.replace('TableLayoutPanel qtyPanel = new TableLayoutPanel();',
+                  'FlowLayoutPanel qtyPanel = new FlowLayoutPanel();')
+    open(main, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case22: 期望变红但 VERIFY OK')
+    else:
+        print('case22 变红 OK (button bars layout)')
+    restore()
 finally:
     if os.path.exists(theme + '.ncbak19'):
         shutil.copy(theme + '.ncbak19', theme)
@@ -320,4 +333,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：21 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：22 个 case 全部证明会变红，还原后复绿')
