@@ -211,6 +211,25 @@ try:
     else:
         print('case15 变红 OK (win7 125 percent fixes)')
     restore()
+    # 16) 网格线统一摘掉 → 「grid lines」断言应变红
+    s = open(logic, encoding='utf-8').read()
+    # Theme.cs 不在备份列表，单独备份还原
+    theme = os.path.join(root, 'Theme.cs')
+    theme_bak = theme + '.ncbak'
+    shutil.copy(theme, theme_bak)
+    t = open(theme, encoding='utf-8').read()
+    t = t.replace('g.CellBorderStyle = DataGridViewCellBorderStyle.Single;',
+                  'g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;')
+    t = t.replace('Color.FromArgb(185, 196, 208)', 'Color.FromArgb(229, 234, 240)')
+    open(theme, 'w', encoding='utf-8').write(t)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case16: 期望变红但 VERIFY OK')
+    else:
+        print('case16 变红 OK (grid lines)')
+    shutil.copy(theme_bak, theme)
+    os.remove(theme_bak)
+    restore()
 finally:
     restore()
     for f in (logic_bak, main_bak, store_bak, eng_bak):
@@ -224,4 +243,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：15 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：16 个 case 全部证明会变红，还原后复绿')

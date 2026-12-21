@@ -17,7 +17,8 @@ internal static class Theme
   internal static readonly Color Accent = Color.FromArgb(37, 99, 235);
   internal static readonly Color AccentHover = Color.FromArgb(29, 78, 216);
   internal static readonly Color AccentSoft = Color.FromArgb(232, 240, 254);
-  internal static readonly Color GridLine = Color.FromArgb(229, 234, 240);
+  // 网格线：此前 #E5EAF0 太淡，Win7 上几乎看不见；加深到 #B9C4D0，横竖线都清晰可辨
+  internal static readonly Color GridLine = Color.FromArgb(185, 196, 208);
   internal static readonly Color Stripe = Color.FromArgb(250, 252, 254);
   internal static readonly Color Header = Color.FromArgb(241, 245, 249);
 
@@ -124,8 +125,10 @@ internal static class Theme
     g.GridColor = GridLine;
     g.BorderStyle = BorderStyle.None;
     g.RowHeadersVisible = false;
-    // 只保留横向分隔线：去掉竖向网格，视觉上更干净（按钮列 FlatStyle 不动，Popup 避免黑块）
-    g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+    // 横竖线都画：此前 SingleHorizontal 只留横线、竖线全无，且颜色极淡，
+    // 导致「有的网格线看得清、有的看不清」（部分网格未套主题仍是系统默认全网格）。
+    // 统一 Single + 加深 GridColor，所有 DataGridView 网格线清晰一致。
+    g.CellBorderStyle = DataGridViewCellBorderStyle.Single;
     g.EnableHeadersVisualStyles = false;
     DataGridViewCellStyle h = g.ColumnHeadersDefaultCellStyle;
     h.BackColor = Header;

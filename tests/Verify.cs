@@ -228,6 +228,7 @@ internal static class Verify
     string appDir = ResolveAppDir();
     string mainCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "MainForm.cs"));
     string logicCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "MainForm.Logic.cs"));
+    string themeCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "Theme.cs"));
     Check("所有下拉均换成 WheelCombo（源码级）",
       mainCs.IndexOf("new ComboBox") < 0 && logicCs.IndexOf("new ComboBox") < 0 &&
       mainCs.IndexOf("new WheelCombo") >= 0, "MainForm/Logic.cs");
@@ -779,6 +780,11 @@ internal static class Verify
       logicCs.IndexOf("private void FitDialogHeight()") >= 0 &&
       logicCs.IndexOf("type.SelectedIndexChanged += delegate { ApplyTypeRows(); FitDialogHeight(); };") >= 0 &&
       logicCs.IndexOf("formTable.PerformLayout(this, \"Visible\");") >= 0, "win7 125% fixes");
+    Check("网格线清晰统一：所有 DataGridView 横竖线可见 + 加深网格色（源码级）",
+      themeCs.IndexOf("g.CellBorderStyle = DataGridViewCellBorderStyle.Single;") >= 0 &&
+      themeCs.IndexOf("g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;") < 0 &&
+      themeCs.IndexOf("Color.FromArgb(185, 196, 208)") >= 0 &&
+      themeCs.IndexOf("Color.FromArgb(229, 234, 240)") < 0, "grid lines");
     Check("排版默认值与网页版截图一致：正文3.0 / 粗细500 / 横线分隔符",
       Math.Abs(new LayoutSettings().rowMm - 3.0) < 0.01 &&
       new LayoutSettings().rowWeight == 500 && new LayoutSettings().dateSep == "-" &&
