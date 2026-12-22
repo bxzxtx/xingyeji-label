@@ -330,7 +330,26 @@ try:
     else:
         print('case23 变红 OK (layout page right corner)')
     restore()
+    # 24) 拼音边界表还原旧表 → 「自定义名称首字母准确」断言应变红（土豆→x）
+    py = os.path.join(root, 'Pinyin.cs')
+    py_bak = py + '.ncbak24'
+    shutil.copy(py, py_bak)
+    s = open(py, encoding='utf-8').read()
+    s = s.replace('48119, 49063, 49324, 49896, 50371, 50614, 50618, 50906, 51387, 51446, 52218, 52698, 52980, 53689, 54481',
+                  '48119, 49062, 49540, 49745, 49858, 50071, 50390, 50614, 50622, 50906, 51387, 51446, 52218, 52698, 52980')
+    open(py, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case24: 期望变红但 VERIFY OK')
+    else:
+        print('case24 变红 OK (pinyin boundary)')
+    shutil.copy(py_bak, py)
+    os.remove(py_bak)
+    restore()
 finally:
+    if os.path.exists(os.path.join(root, 'Pinyin.cs') + '.ncbak24'):
+        shutil.copy(os.path.join(root, 'Pinyin.cs') + '.ncbak24', os.path.join(root, 'Pinyin.cs'))
+        os.remove(os.path.join(root, 'Pinyin.cs') + '.ncbak24')
     if os.path.exists(theme + '.ncbak19'):
         shutil.copy(theme + '.ncbak19', theme)
         os.remove(theme + '.ncbak19')
@@ -346,4 +365,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：23 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：24 个 case 全部证明会变红，还原后复绿')

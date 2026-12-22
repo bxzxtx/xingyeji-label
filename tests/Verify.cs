@@ -334,7 +334,7 @@ internal static class Verify
     Check("删除均有不可恢复提示的二次确认（源码级）",
       logicCs.IndexOf("该操作不可恢复") >= 2 && logicCs.IndexOf("确认删除") >= 2, "delete confirm");
     Check("清单编辑条位于清单列表与标签列表之间（源码级）",
-      mainCs.IndexOf("listEditBar.Dock = DockStyle.Top;") >= 0 &&
+      mainCs.IndexOf("TableLayoutPanel listEditBar = MakeBtnBar(DockStyle.Top") >= 0 &&
       mainCs.IndexOf("p2.Controls.Add(listEditBar);") >= 0 &&
       mainCs.IndexOf("listActions.Controls.Add(MakeBtn(\"删除\"") < 0, "list edit bar");
     Check("删除入口只保留在顶部编辑菜单（源码级）",
@@ -437,6 +437,10 @@ internal static class Verify
     Check("拼音首字母推算（GB2312 区位）",
       MainForm.NameIndexLetter("蜂蜜坚果派") == "F" && MainForm.NameIndexLetter("Apple") == "A" &&
       MainForm.NameIndexLetter("123") == "#", MainForm.NameIndexLetter("蜂蜜坚果派"));
+    Check("自定义名称首字母准确（PyCode 边界经 pinyin-pro 全量校准 3755 字）",
+      Pinyin.Initials("土豆沙拉") == "tdsl" && Pinyin.Initials("蜂蜜坚果派") == "fmjgp" &&
+      Pinyin.Initials("红薯奶酪") == "hsnl" && Pinyin.Initials("饼干") == "bg",
+      "tudou=" + Pinyin.Initials("土豆沙拉"));
     Check("预设库字母索引条存在并参与过滤（源码级）",
       mainCs.IndexOf("AddLetterChip(\"全部\")") >= 0 &&
       logicCs.IndexOf("Pinyin.Initials(p.name).IndexOf(letter) < 0") >= 0, "letter bar");
