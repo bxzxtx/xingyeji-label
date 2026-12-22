@@ -9,6 +9,11 @@ namespace XingYeJiLabel
   {
     private const int WM_MOUSEWHEEL = 0x020A;
 
+    // NumericUpDown/UpDownBase 构造时设了 ControlStyles.FixedHeight，导致 Dock=Fill
+    // 时高度仍被锁在首选高度（份数输入框 23px、按钮 34px 一高一低）。
+    // 关掉 FixedHeight 后由父容器决定高度，与同行按钮完全齐平。
+    public WheelNumeric() { SetStyle(ControlStyles.FixedHeight, false); }
+
     protected override void WndProc(ref Message m)
     {
       if (m.Msg == WM_MOUSEWHEEL)

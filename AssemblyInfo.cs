@@ -8,5 +8,5 @@ using System.Reflection;
 [assembly: AssemblyProduct("星野集标签打印客户端")]
 [assembly: AssemblyCopyright("© 2026 星野集")]
 [assembly: AssemblyTrademark("")]
-[assembly: AssemblyVersion("2026.12.21.13")]
-[assembly: AssemblyFileVersion("2026.12.21.13")]
+[assembly: AssemblyVersion("2026.12.22.14")]
+[assembly: AssemblyFileVersion("2026.12.22.14")]

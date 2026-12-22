@@ -230,6 +230,7 @@ internal static class Verify
     string logicCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "MainForm.Logic.cs"));
     string themeCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "Theme.cs"));
     string programCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "Program.cs"));
+    string wheelCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "WheelNumeric.cs"));
     Check("所有下拉均换成 WheelCombo（源码级）",
       mainCs.IndexOf("new ComboBox") < 0 && logicCs.IndexOf("new ComboBox") < 0 &&
       mainCs.IndexOf("new WheelCombo") >= 0, "MainForm/Logic.cs");
@@ -263,6 +264,12 @@ internal static class Verify
     Check("打印机下拉在顶部工具条创建（源码级）",
       mainCs.IndexOf("BuildToolbar()") >= 0 && mainCs.IndexOf("ToolStripControlHost(cmbPrinter)") >= 0 &&
       mainCs.IndexOf("public static class PrintPxPerMm") < 0, "BuildToolbar+host");
+    // 虚拟机/精简 Win7 常无 Print Spooler 服务：启动枚举打印机抛「RPC 服务器不可用」会崩掉整个程序，
+    // 启动路径与打印路径都必须降级（默认选项兜底 / 保持空 PrinterName）
+    Check("打印机枚举防 RPC 崩溃：启动降级 + 打印路径降级（源码级）",
+      mainCs.IndexOf("枚举系统打印机失败（打印服务可能未启动）") >= 0 &&
+      mainCs.IndexOf("仍可使用「系统默认打印机」继续编辑与预览") >= 0 &&
+      printCs.IndexOf("找不到目标打印机：交给系统默认") >= 0, "printer enum rpc guard");
     Check("排版页不再重建/放置打印机控件（源码级）",
       mainCs.IndexOf("\"打印机\", cmbPrinter") < 0, "no Row2 printer");
     Check("数据菜单含导入预设 JSON（源码级）",
@@ -357,7 +364,7 @@ internal static class Verify
     string modelCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "Model.cs"));
     Check("条目间距应用于预设版式（源码级，修复调了没反应）",
       engCs.IndexOf("double rowStep = rowH + rowGap;") >= 0 &&
-      Count(engCs, "top + i * rowStep") >= 2, "preset rowGap");
+      Count(engCs, "top + i * rowStep") >= 1, "preset rowGap");
     Check("条目间距应用于经典版式（源码级）",
       engCs.IndexOf("yPos += rowH + rowGap;") >= 1, "classic rowGap");
     Check("编辑清单改为左右栏：条目只读+加减按钮+预设库双击添加（源码级）",
@@ -443,7 +450,8 @@ internal static class Verify
       "tudou=" + Pinyin.Initials("土豆沙拉"));
     Check("预设库字母索引条存在并参与过滤（源码级）",
       mainCs.IndexOf("AddLetterChip(\"全部\")") >= 0 &&
-      logicCs.IndexOf("Pinyin.Initials(p.name).IndexOf(letter) < 0") >= 0, "letter bar");
+      mainCs.IndexOf("AddLetterChip(\"←\");") >= 0 &&
+      logicCs.IndexOf("else search.Text += t.ToLowerInvariant();") >= 0, "letter bar");
 
     // ---- 20) 星野集品牌 / 帮助开发者信息 / 检查更新 / DIY 预设 / 分组 / 保质期单位 / 填写人储存方式换位 ----
     string engCs2 = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "Engine.cs"));
@@ -484,10 +492,13 @@ internal static class Verify
     DateUtil.ParseShelfUnit("7 天", out un, out uu); okUnit = okUnit && un == 7 && uu == "day";
     DateUtil.ParseShelfUnit("2 周", out un, out uu); okUnit = okUnit && un == 14 && uu == "day";
     Check("保质期文本解析带单位（天/周/月/年）", okUnit, "parse shelf unit");
-    Check("编辑标签区「储存方式 / 填写人」顺序（源码级，与标签版面一致：填写人在最后）",
-      mainCs.IndexOf("Row(prodTable, 4, \"储存方式 / 填写人\", Pair(txtStorage, txtBy));") >= 0 &&
+    Check("编辑标签区填写人/储存方式独立两行（源码级，编辑区与打印输出一致）",
+      mainCs.IndexOf("OrderRow(prodTable, 4, \"储存方式\", txtStorage, \"storage\", false);") >= 0 &&
+      mainCs.IndexOf("OrderRow(prodTable, 5, \"填写人\", txtBy, \"by\", false);") >= 0 &&
+      mainCs.IndexOf("OrderRow(openTable, 6, \"填写人\", MakeByMirror(), \"by\", true);") >= 0 &&
+      mainCs.IndexOf("OrderRow(openTable, 7, \"储存方式\", MakeStorageMirror(), \"storage\", true);") >= 0 &&
       engCs2.IndexOf("\"填写人\", v.by") >= 0 && engCs2.IndexOf("\"储存方式\", v.storage") >= 0 &&
-      engCs2.IndexOf("\"填写人\", v.by") > engCs2.IndexOf("\"储存方式\", v.storage"), "storage before by");
+      engCs2.IndexOf("tail = (open && i == count - 1)") < 0, "storage and by separate rows");
     Check("新增标签对话框：DIY 空白标签 + 保质期单位 + 分组（源码级）",
       logicCs.IndexOf("DIY 空白标签（自由填写）") >= 0 &&
       logicCs.IndexOf("\"天\", \"月\", \"年\"") >= 0 &&
@@ -511,8 +522,8 @@ internal static class Verify
 
     // ---- 21) 类型 tab 栏 / 分组管理 / 储存方式预置与留空不打印 / 原始日期默认留空 / 新增标签扁平布局 ----
     Check("新增标签对话框扁平布局：类型行共用标签列，行随类型显隐（源码级）",
-      logicCs.IndexOf("dateRow = r; dateLbl = AddRow(t, r++, \"生产日期\", dateField);") >= 0 &&
-      logicCs.IndexOf("origRow = r; origLbl = AddRow(t, r++, \"原始生产日期\", origHint);") >= 0 &&
+      logicCs.IndexOf("dateRow = r; dateLbl = AddRow(t, r, \"生产日期\", dateField);") >= 0 &&
+      logicCs.IndexOf("origRow = r; origLbl = AddRow(t, r, \"原始生产日期\", origHint);") >= 0 &&
       logicCs.IndexOf("private static void ShowRow(Control lbl, Control ctl, bool visible)") >= 0 &&
       logicCs.IndexOf("NewSubTable(") < 0, "flat preset edit form");
     Check("编辑模式有分组管理按钮与对话框（源码级）",
@@ -659,9 +670,9 @@ internal static class Verify
       WebImportOpenCount() >= 2 && WebImportShelfOk(), "open imported=" + WebImportOpenCount());
     Check("DIY 编辑时隐藏生产/开封固定字段：分组/保质期/填写人/储存方式/份数（源码级）",
       logicCs.IndexOf("ShowRow(groupLbl, group, !diy)") >= 0 &&
-      logicCs.IndexOf("ShowRow(shelfLbl, shelfRowCtl, !diy)") >= 0 &&
-      logicCs.IndexOf("ShowRow(byLbl, by, !diy)") >= 0 &&
-      logicCs.IndexOf("ShowRow(storageLbl, storage, !diy)") >= 0 &&
+      logicCs.IndexOf("ShowRow(shelfLbl, shelfRowCtl, shelfBar, !diy)") >= 0 &&
+      logicCs.IndexOf("ShowRow(byLbl, by, byBar, !diy)") >= 0 &&
+      logicCs.IndexOf("ShowRow(storageLbl, storage, storageBar, !diy)") >= 0 &&
       logicCs.IndexOf("ShowRow(qtyLbl, qty, !diy)") >= 0, "diy hides fixed rows");
     Check("DIY 条目网格有可见表头与 ↑↓× 按钮文字（源码级）",
       logicCs.IndexOf("diyGrid.ColumnHeadersVisible = true") >= 0 &&
@@ -689,7 +700,7 @@ internal static class Verify
       (bool)wls.Invoke(null, new object[] { pinyinPreset, "fgbc" }) &&
       !(bool)wls.Invoke(null, new object[] { pinyinPreset, "xyz" }), "web-like search");
     Check("字母索引按任意字首字母（非仅首字，源码级）",
-      logicCs.IndexOf("Pinyin.Initials(p.name).IndexOf(letter)") >= 0 &&
+      logicCs.IndexOf("internal static bool WebLikeSearch(Preset p, string q)") >= 0 &&
       logicCs.IndexOf("if (!WebLikeSearch(p, q)) continue;") >= 0, "letter any char");
     Check("预设库两行卡片 42px 行高 + 标题9pt/信息8.5pt 垂直居中（源码级）",
       mainCs.IndexOf("lstPresets.ItemHeight = 42") >= 0 &&
@@ -724,7 +735,7 @@ internal static class Verify
       logicCs.IndexOf("lstPresets.BeginUpdate();") >= 0 &&
       logicCs.IndexOf("lstPresets.EndUpdate();") >= 0 &&
       logicCs.IndexOf("dgvQueue.SuspendLayout();") >= 0 &&
-      logicCs.IndexOf("private TextBox mirrorTitle, mirrorStorage, mirrorBy;") >= 0 &&
+      logicCs.IndexOf("private TextBox mirrorTitle, mirrorBy;") >= 0 &&
       logicCs.IndexOf("private string PreviewNoteText(double paperW, double paperH)") >= 0 &&
       Count(logicCs, "string modeName = d.mode == \"free\"") == 1 &&
       mainCs.IndexOf("txtProdDate.TextChanged += delegate { RecalcExpiry(); };") >= 0, "ui流畅性");
@@ -737,7 +748,7 @@ internal static class Verify
       logicCs.IndexOf("row.GetPreferredSize(Size.Empty).Height + row.Padding.Top + row.Padding.Bottom;") >= 0 &&
       logicCs.IndexOf("chips.AutoSize = false;") >= 0 &&
       logicCs.IndexOf("DataGridViewEditMode.EditOnEnter") >= 0 &&
-      logicCs.IndexOf("private sealed class JustifyLabel : Label") >= 0 &&
+      logicCs.IndexOf("internal sealed class FormLabel : Label") >= 0 &&
       logicCs.IndexOf("t.SetColumnSpan(diyEditor, 2);") >= 0 &&
       logicCs.IndexOf("ed.RowStyles[2].Height = h + 8;") >= 0 &&
       logicCs.IndexOf("t.Height + bar.PreferredSize.Height + 14") >= 0 &&
@@ -747,36 +758,45 @@ internal static class Verify
       storeCs.IndexOf("Json.Get(raw, \"groups\")") >= 0 &&
       storeCs.IndexOf("d.groups.Add(g)") >= 0 &&
       logicCs.IndexOf("private List<string> AllGroups()") >= 0 &&
-      logicCs.IndexOf("PresetEditForm.Ask(this, null, AllGroups())") >= 0 &&
-      logicCs.IndexOf("PresetEditForm.Ask(this, p, AllGroups())") >= 0 &&
+      logicCs.IndexOf("PresetEditForm.AskNew(this, t, AllGroups(), out ordProd, out ordOpen)") >= 0 &&
+      logicCs.IndexOf("PresetEditForm.Ask(this, p, AllGroups(), out ordProd, out ordOpen)") >= 0 &&
       logicCs.IndexOf("group = new WheelCombo { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDown };") >= 0 &&
       logicCs.IndexOf("Button btnAdd = new Button { Text = \"新增分组\"") >= 0 &&
       logicCs.IndexOf("int gi = d.groups.IndexOf(oldName);") >= 0, "group entity");
-    Check("截图体验修复：末字贴右不裁切 + 标签列宽自适应 + 窗高按内容 + 网格列宽（源码级）",
-      // JustifyLabel：末字矩形贴 r.Right（整数运算），NoClipping 杜绝 GDI 矩形裁切
-      logicCs.IndexOf("int w = i == t.Length - 1 ? Math.Max(1, r.Right - x) : ws[i] + gap + 2;") >= 0 &&
-      logicCs.IndexOf("TextFormatFlags.NoClipping") >= 0 &&
-      logicCs.IndexOf("int gap = sum < r.Width ? (r.Width - sum) / (t.Length - 1) : 0;") >= 0 &&
-      // 标签列宽自适应：按实测标签宽调整（含隐藏行），上限 190
-      logicCs.IndexOf("t.ColumnStyles[0] = new ColumnStyle(SizeType.Absolute, Math.Min(maxLbl, 190));") >= 0 &&
-      logicCs.IndexOf("TextRenderer.MeasureText(jl.Text, jl.Font).Width + jl.Padding.Horizontal + 10;") >= 0 &&
+    Check("截图体验修复：表单标签左对齐紧凑 + 窗高按内容 + 网格列宽（源码级）",
+      // 取消两端对齐：左对齐 + 主标题实测紧凑列宽 + 括号说明换行
+      logicCs.IndexOf("internal sealed class FormLabel : Label") >= 0 &&
+      logicCs.IndexOf("private sealed class JustifyLabel : Label") < 0 &&
+      logicCs.IndexOf("int gap = sum < r.Width") < 0 &&
+      logicCs.IndexOf("int colW = FormLabel.CompactWidth(labels, 150);") >= 0 &&
+      logicCs.IndexOf("t.ColumnStyles[0] = new ColumnStyle(SizeType.Absolute, Math.Min(maxLbl, 190));") < 0 &&
       // 窗体高度：+48 固定余量与 560 最小高曾造成底部大片空白
       logicCs.IndexOf("MinimumSize = new Size(700, 300);") >= 0 &&
       logicCs.IndexOf("MinimumSize = new Size(700, 560)") < 0 &&
-      // 开封长标签缩短后可在自适应列宽内完整两端对齐
-      logicCs.IndexOf("origLbl.Text = open ? \"原始生产/保质期\" : \"原始生产日期\";") >= 0 &&
+      // 开封长标签通过括号/斜杠换行显示
+      logicCs.IndexOf("SetLabelText(origLbl, open ? \"原始生产日期/原始保质期\" : \"原始生产日期\");") >= 0 &&
       // 条目网格列宽：类型列 66（52 在 125% 下「段落」→「段...」）、字号列 64
       logicCs.IndexOf("cKind.HeaderText = \"类型\"; cKind.Width = 66;") >= 0 &&
       logicCs.IndexOf("cMm.Width = 64;") >= 0, "screenshot fixes");
+    Check("表单标签左对齐紧凑：取消两端对齐 + 主标题列宽 + 括号换行与表单垂直居中（源码级）",
+      logicCs.IndexOf("TextAlign = ContentAlignment.MiddleLeft; }") >= 0 &&
+      logicCs.IndexOf("public static int CompactWidth(IEnumerable<FormLabel> labels, int maxCap)") >= 0 &&
+      logicCs.IndexOf("Text = full.Substring(0, p).TrimEnd() + \"\\n\" + full.Substring(p);") >= 0 &&
+      mainCs.IndexOf("FormLabel.TwoLineHeight(fl.Font)") >= 0 &&
+      mainCs.IndexOf("private static void CompactFormLabels(TableLayoutPanel t, int maxCap)") >= 0 &&
+      mainCs.IndexOf("CompactFormLabels(prodTable, 150);") >= 0 &&
+      mainCs.IndexOf("CompactFormLabels(openTable, 150);") >= 0 &&
+      mainCs.IndexOf("CompactFormLabels(t2, 90);") >= 0 &&
+      mainCs.IndexOf("new ColumnStyle(SizeType.Absolute, 130)") < 0, "form labels");
     Check("Win7 125% 实拍修复：主窗按工作区贴合 + 三栏百分比 + 类型标签实测宽度 + DIY 切换重算高度（源码级）",
       // 主窗：Load 里按工作区 clamp，最小尺寸随屏幕收缩，不再写死 1080×760 下限
       mainCs.IndexOf("private void ApplyWindowFit()") >= 0 &&
-      mainCs.IndexOf("Load += delegate { ApplyWindowFit(); ApplySplitterLayout(); };") >= 0 &&
+      mainCs.IndexOf("Load += delegate { ApplyWindowFit(); ApplySplitterLayout(); ArrangeEditorRows(false); ArrangeEditorRows(true); };") >= 0 &&
       mainCs.IndexOf("Math.Min((wa.Width * 88) / 100, 1280)") >= 0 &&
       mainCs.IndexOf("MinimumSize = new Size(1080, 760);") < 0 &&
       // 三栏：按百分比分配，不再固定 290 / 420 像素
       logicCs.IndexOf("int left = (ow * 26) / 100;") >= 0 &&
-      logicCs.IndexOf("int preview = (rw * 45) / 100;") >= 0 &&
+      logicCs.IndexOf("int preview = (rw * 52) / 100;") >= 0 &&
       logicCs.IndexOf("outerSplit.SplitterDistance = Math.Min(290") < 0 &&
       // 预设库类型标签：按字体实测宽度分配，不再写死 32*s
       logicCs.IndexOf("TextRenderer.MeasureText(tag, fTag, new Size(int.MaxValue, headH), flags).Width") >= 0 &&
@@ -797,11 +817,11 @@ internal static class Verify
       mainCs.IndexOf("AutoScaleDimensions") < 0 &&
       logicCs.IndexOf("AutoScaleDimensions") < 0 &&
       logicCs.IndexOf("Height = 32,") >= 0, "dpi strategy");
-    Check("默认三栏比例：中间 55% / 右侧预览 45%（右侧不再过窄）",
-      logicCs.IndexOf("int preview = (rw * 45) / 100;") >= 0 &&
-      logicCs.IndexOf("rightSplit.Panel1MinSize = (rw * 35) / 100;") >= 0 &&
-      logicCs.IndexOf("rightSplit.Panel2MinSize = Math.Min(preview, (rw * 32) / 100);") >= 0 &&
-      logicCs.IndexOf("int preview = (rw * 32) / 100;") < 0, "split ratio");
+    Check("默认三栏比例：中间 48% / 右侧预览 52%（右栏加宽、中栏缩小）",
+      logicCs.IndexOf("int preview = (rw * 52) / 100;") >= 0 &&
+      logicCs.IndexOf("rightSplit.Panel1MinSize = (rw * 32) / 100;") >= 0 &&
+      logicCs.IndexOf("rightSplit.Panel2MinSize = Math.Min(preview, (rw * 36) / 100);") >= 0 &&
+      logicCs.IndexOf("int preview = (rw * 45) / 100;") < 0, "split ratio");
     Check("按钮文字不被截断：MakeBtn 与主题按钮按实测字体宽度自适应",
       mainCs.IndexOf("TextRenderer.MeasureText(text, f).Width + 18") >= 0 &&
       mainCs.IndexOf("b.Height = 30;") >= 0 &&
@@ -833,8 +853,8 @@ internal static class Verify
       mainCs.IndexOf("MakeBtnBar(DockStyle.Top, 32, 2,") >= 0 &&        // 队列更多
       mainCs.IndexOf("MakeBtnBar(DockStyle.Bottom, 64, 2,") >= 0 &&     // 预览缩放
       mainCs.IndexOf("MakeBtnBar(DockStyle.Bottom, 64, 3,") >= 0 &&     // DIY 条目
-      mainCs.IndexOf("TableLayoutPanel qtyPanel = new TableLayoutPanel();") >= 0 && // 份数行（截图处）
-      mainCs.IndexOf("qtyPanel.Controls.Add(btnDelPreset2, 4, 0);") >= 0 &&
+      mainCs.IndexOf("TableLayoutPanel qtyPanel = new TableLayoutPanel();") >= 0 && // 份数行改三按钮等宽
+      mainCs.IndexOf("qtyPanel.Controls.Add(btnDelPreset2, 2, 0);") >= 0 &&
       mainCs.IndexOf("FlowLayoutPanel qtyPanel") < 0, "button bars layout");
     Check("排版设置右下角裁切修复：CheckBox 不 AutoSize、恢复默认按钮撑满列",
       mainCs.IndexOf("AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft") >= 0 &&
@@ -844,9 +864,10 @@ internal static class Verify
     Check("清除筛选/份数行对齐/开封可编辑/右栏加宽/条目行内排序（源码级）",
       logicCs.IndexOf("private void ClearPresetFilters()") >= 0 &&
       mainCs.IndexOf("MakeBtn(\"清除筛选\", 76, delegate { ClearPresetFilters(); })") >= 0 &&
-      mainCs.IndexOf("numQty.AutoSize = false;") >= 0 &&
+      mainCs.IndexOf("btnClearFilter.BackColor = Theme.Accent;") >= 0 &&
+      mainCs.IndexOf("searchRow.BackColor = Color.White;") >= 0 &&
       mainCs.IndexOf("bottomBar.Height = 38;") >= 0 &&
-      mainCs.IndexOf("TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(2, 2, 0, 2)") >= 0 &&
+      logicCs.IndexOf("d.draft.qty = 1;") >= 0 &&
       mainCs.IndexOf("t.ReadOnly = true;") < 0 &&
       logicCs.IndexOf("\"txtTitleMirror\", \"txtStorageMirror\", \"txtByMirror\"") >= 0 &&
       logicCs.IndexOf("private bool mirrorSyncing;") >= 0 &&
@@ -854,6 +875,121 @@ internal static class Verify
       mainCs.IndexOf("dgvDiy.Columns.Add(cDiyUp);") >= 0 &&
       logicCs.IndexOf("private void MoveDiyAt(int i, int delta)") >= 0 &&
       logicCs.IndexOf("cUp.Name = \"up\"; cUp.HeaderText = \"↑\"") >= 0, "interaction & layout polish");
+    Check("完整字段名 + 预设字段行内排序 + 开封储存方式下拉 + 模式切换无重影 + 份数同高（源码级）",
+      // 弹窗标签使用完整字段名，不再「开封到期」「原始生产/保质期」缩略
+      logicCs.IndexOf("SetLabelText(autoLbl, open ? \"开封到期日期（自动）\" : \"到期日期（自动）\");") >= 0 &&
+      logicCs.IndexOf("SetLabelText(origLbl, open ? \"原始生产日期/原始保质期\" : \"原始生产日期\");") >= 0 &&
+      // 预设标签每一行都有 ↑↓ 行内排序，联动 fieldOrderProd/Open
+      mainCs.IndexOf("private static TableLayoutPanel OrderTable(int rows)") >= 0 &&
+      mainCs.IndexOf("private void OrderRow(TableLayoutPanel t, int idx, string label, Control c, string keys, bool open)") >= 0 &&
+      mainCs.IndexOf("private void MoveOrderRow(TableLayoutPanel t, Control btnBar, int delta, bool open)") >= 0 &&
+      mainCs.IndexOf("private static string RebuildFieldOrder(TableLayoutPanel t, bool open)") >= 0 &&
+      mainCs.IndexOf("OrderRow(prodTable, 1, \"生产日期\", txtProdDate, \"prodDate\", false);") >= 0 &&
+      mainCs.IndexOf("OrderRow(openTable, 3, \"开封到期日期（自动）\", txtOpenExpiry, \"openExpiry\", true);") >= 0 &&
+      // 开封标签储存方式镜像框改为可下拉 WheelCombo
+      mainCs.IndexOf("WheelCombo a = new WheelCombo { Dock = DockStyle.Fill, Margin = new Padding(2), Name = \"txtStorageMirror\", DropDownStyle = ComboBoxStyle.DropDown };") >= 0 &&
+      logicCs.IndexOf("private ComboBox mirrorStorage;") >= 0 &&
+      // 模式切换一次挂起布局 + 整块重绘 + RefreshPreview 内单次采集
+      logicCs.IndexOf("content.Invalidate(true);") >= 0 &&
+      logicCs.IndexOf("content.Update();") >= 0 &&
+      mainCs.IndexOf("content.Layout += delegate") >= 0 &&
+      mainCs.IndexOf("if (w > 40 && stack.Width != w)") >= 0 &&
+      // NumericUpDown 固定高样式关闭，份数框与三按钮同高
+      wheelCs.IndexOf("SetStyle(ControlStyles.FixedHeight, false)") >= 0, "full names + inline order + storage dropdown + no flicker");
+    Check("新增标签弹窗字段行 ↑↓ 排序 + 主窗行内排序原子交换防抖（源码级）",
+      // 弹窗：字段行带排序栏（键位与 LabelBuilder.ProdKeys/OpenKeys 对齐），按当前类型顺序排位
+      logicCs.IndexOf("private Control AddSortBar(TableLayoutPanel t, int row, string prodKeys, string openKeys)") >= 0 &&
+      logicCs.IndexOf("private void MoveDialogFieldRow(Control bar, int delta)") >= 0 &&
+      logicCs.IndexOf("private void ArrangeDialogRows()") >= 0 &&
+      logicCs.IndexOf("private static string RebuildDialogOrder(TableLayoutPanel t, bool open)") >= 0 &&
+      logicCs.IndexOf("private static Control FindDialogBar(List<Control> bars, string key, bool open)") >= 0 &&
+      logicCs.IndexOf("dateBar = AddSortBar(t, r, \"prodDate\", \"openDate\"); r++;") >= 0 &&
+      logicCs.IndexOf("autoBar = AddSortBar(t, r, \"expiry\", \"openExpiry\"); r++;") >= 0 &&
+      logicCs.IndexOf("origBar = AddSortBar(t, r, \"origProdDate\", \"origProdDate,origShelf\"); r++;") >= 0 &&
+      logicCs.IndexOf("shelfBar = AddSortBar(t, r, \"shelf\", \"openShelf\"); r++;") >= 0 &&
+      logicCs.IndexOf("byBar = AddSortBar(t, r, \"by\", \"by\"); r++;") >= 0 &&
+      logicCs.IndexOf("storageBar = AddSortBar(t, r, \"storage\", \"storage\"); r++;") >= 0 &&
+      // 行显隐带上排序栏（隐藏行的栏不参与顺序反推）
+      logicCs.IndexOf("ShowRow(origLbl, origHint, origBar, open);") >= 0 &&
+      logicCs.IndexOf("if (bar == null || !bar.Visible) continue;") >= 0 &&
+      // 排序结果经 out 参数交给 MainForm 持久化
+      logicCs.IndexOf("private void ApplyDialogFieldOrder(string ordProd, string ordOpen)") >= 0 &&
+      logicCs.IndexOf("orderProd = f.OrderProdOut;") >= 0 &&
+      // 主窗：六次 SetRow 挂起整条布局链一次交换 + 行高重置回 32px 基准（防 ↓ 方向逐次增高抖动）
+      mainCs.IndexOf("if (content != null) content.SuspendLayout();") >= 0 &&
+      mainCs.IndexOf("for (int r = 0; r < t.RowCount; r++) t.RowStyles[r].Height = 32;") >= 0 &&
+      mainCs.IndexOf("CompactFormLabels(t, 150);") >= 0 &&
+      mainCs.IndexOf("scrollHost.AutoScrollPosition = new Point(-scrollPos.X, -scrollPos.Y);") >= 0 &&
+      mainCs.IndexOf("updating = prev;") >= 0, "dialog sort + atomic row swap");
+    Check("排序按钮固定尺寸 + 排序交换显式落屏 + 主窗编辑区行序跟随保存顺序（源码级）",
+      // 弹窗排序栏：固定尺寸小按钮的 FlowLayoutPanel，不再嵌套 Percent TLP + Dock=Fill
+      //（行高与按钮高度互相反馈，行被撑到 ~120px、按钮巨大）
+      logicCs.IndexOf("private Control AddSortBar(TableLayoutPanel t, int row, string prodKeys, string openKeys)") >= 0 &&
+      logicCs.IndexOf("FlowLayoutPanel bar = new FlowLayoutPanel") >= 0 &&
+      logicCs.IndexOf("AutoSize = false, Size = new Size(20, 24)") >= 0 &&
+      logicCs.IndexOf("bar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));") < 0 &&
+      logicCs.IndexOf("TableLayoutPanel bar = new TableLayoutPanel") < 0 &&
+      // 排序交换后显式 PerformLayout+Invalidate+Update：ResumeLayout(false) 不触发布局，
+      // 行位变了画面不动（用户反馈「看不到变化，只能在预览图上看到效果」）
+      logicCs.IndexOf("t.PerformLayout();") >= 0 &&
+      logicCs.IndexOf("t.Invalidate(true);") >= 0 &&
+      logicCs.IndexOf("t.Update();") >= 0 &&
+      mainCs.IndexOf("t.PerformLayout();") >= 0 &&
+      mainCs.IndexOf("t.Invalidate(true);") >= 0 &&
+      // 主窗编辑区行序跟随已保存顺序：启动 Load + 字段顺序对话框确认 + 弹窗带出顺序时重排
+      logicCs.IndexOf("private void ArrangeEditorRows(bool open)") >= 0 &&
+      logicCs.IndexOf("private static Control FindEditorBar(List<Control> bars, string key)") >= 0 &&
+      mainCs.IndexOf("ArrangeEditorRows(false); ArrangeEditorRows(true); };") >= 0 &&
+      logicCs.IndexOf("ArrangeEditorRows(false);\n        ArrangeEditorRows(true);\n        RefreshPreview(); Save();") >= 0, "sort bar size + explicit repaint + editor row order");
+    Check("新增按钮二级菜单按类型专属界面 + 字段顺序对话框放大（源码级）",
+      // 「新增」先弹 生产/开封/DIY 二级菜单，选定类型后弹固定类型的专属新增界面
+      logicCs.IndexOf("private void NewPresetOfType(string t)") >= 0 &&
+      logicCs.IndexOf("PresetEditForm.AskNew(this, t, AllGroups(), out ordProd, out ordOpen)") >= 0 &&
+      logicCs.IndexOf("public static Preset AskNew(IWin32Window owner, string fixedType, List<string> groupNames,") >= 0 &&
+      logicCs.IndexOf("private PresetEditForm(Preset p, List<string> groupNames, string fixedType)") >= 0 &&
+      logicCs.IndexOf("if (fixedType != null) { typeRowLbl.Visible = false; type.Visible = false; }") >= 0 &&
+      logicCs.IndexOf("menu.Show(btnNewPreset, new Point(0, btnNewPreset.Height + 2));") >= 0 &&
+      mainCs.IndexOf("btnNewPreset = MakeBtn(\"新增\", 52, delegate { NewPreset(); });") >= 0 &&
+      // 字段顺序对话框：620×460 用满底部空白 + 外层表去掉空行
+      logicCs.IndexOf("ClientSize = new Size(620, 460);") >= 0 &&
+      logicCs.IndexOf("TableLayoutPanel t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(10) };") >= 0 &&
+      logicCs.IndexOf("RowCount = 2, Padding = new Padding(10)") < 0, "new preset type menu + field order sizing");
+    Check("搜索框垂直居中 + 新增菜单向上展开 + 弹窗收窄重居中（源码级）",
+      // 搜索框：内面板按字体首选高度算上下留白 → 光标垂直居中、整行同白无高度差
+      mainCs.IndexOf("Panel searchInner = new Panel();") >= 0 &&
+      mainCs.IndexOf("searchInner.Padding = new Padding(4, top, 2, 0);") >= 0 &&
+      mainCs.IndexOf("searchInner.Controls.Add(search);") >= 0 &&
+      // 新增二级菜单：按钮在窗口底部，弹出后立即移到按钮上方（底边贴按钮顶边，Show 定位在 Opening 改锚后覆盖）
+      logicCs.IndexOf("menu.Location = new Point(scr.X, Math.Max(0, scr.Y - menu.Height - 2));") >= 0 &&
+      // 固定类型弹窗收窄：prod 520 / open 560，编辑态同宽且不被 700 宽 MinimumSize 下限撑回
+      logicCs.IndexOf("else if (fixedType == \"open\") { w = 560; h = 660; }") >= 0 &&
+      logicCs.IndexOf("else if (fixedType == \"prod\") { w = 520; h = 580; }") >= 0 &&
+      logicCs.IndexOf("else if (p != null) w = p.t == \"open\" ? 560 : (p.t == \"diy\" ? 700 : 520);") >= 0 &&
+      logicCs.IndexOf("if (w < 700) MinimumSize = new Size(520, 300);") >= 0 &&
+      // 编辑态切换类型宽度跟手（ApplyTypeRows 内同步）
+      logicCs.IndexOf("ClientSize = new Size(diy ? 700 : (open ? 560 : 520), ClientSize.Height);") >= 0 &&
+      // 主窗编辑区开封↔生产原子交换防抖
+      logicCs.IndexOf("if (panelProdFields.Visible == wantProd && panelOpenFields.Visible == open) return;") >= 0 &&
+      logicCs.IndexOf("Control host = panelProdFields.Parent;") >= 0 &&
+      // DIY 类型下拉弹出项自绘（Popup 弹出列表未悬停项黑块的修复）
+      mainCs.IndexOf("cb.DrawItem += DrawKindComboItem;") >= 0 &&
+      mainCs.IndexOf("private static void DrawKindComboItem(object s, DrawItemEventArgs e)") >= 0 &&
+      // 高度收敛后按 owner 重居中，消除「界面偏上」
+      logicCs.IndexOf("this.Shown += delegate { FitDialogHeight(); };") >= 0 &&
+      logicCs.IndexOf("if (Visible && Owner != null)") >= 0, "search center + upward menu + dialog width/center");
+    Check("字母条并入搜索框组合首字母 + 修正表同步（源码级）",
+      // 单击字母追加进搜索框连续组合（b→c→p 即「半成品」）：WebLikeSearch 已支持首字母串包含/子序列匹配
+      mainCs.IndexOf("AddLetterChip(\"←\");") >= 0 &&
+      mainCs.IndexOf("UpdateLetterChipStyles();   // 手输或字母条追加的字母都会同步点亮对应字母键") >= 0 &&
+      logicCs.IndexOf("else search.Text += t.ToLowerInvariant();") >= 0 &&
+      logicCs.IndexOf("if (stripped != search.Text) search.Text = stripped;") >= 0 &&
+      logicCs.IndexOf("bool letterKey = tag.Length == 1") >= 0 &&
+      // MainForm.Logic.cs 的 PyCode 与 Pinyin.cs 修正新表同步（旧表 N~Z 漂移「土」→X 的隐患副本）
+      logicCs.IndexOf("49063, 49324, 49896, 50371, 50614, 50618") >= 0, "letter bar keyboard compose + synced py table");
+    Check("字体切换刷新预览（源码级）",
+      // DropDownList 切换选择不触发 TextChanged：必须同时挂 SelectedIndexChanged（与其它排版下拉一致）
+      mainCs.IndexOf("cmbFont.SelectedIndexChanged += delegate { ReadLayoutUI(); RefreshPreview(); Save(); };") >= 0 &&
+      mainCs.IndexOf("cmbFont.TextChanged += delegate { ReadLayoutUI(); RefreshPreview(); Save(); };") >= 0, "font switch preview");
     Check("排版默认值与网页版截图一致：正文3.0 / 粗细500 / 横线分隔符",
       Math.Abs(new LayoutSettings().rowMm - 3.0) < 0.01 &&
       new LayoutSettings().rowWeight == 500 && new LayoutSettings().dateSep == "-" &&

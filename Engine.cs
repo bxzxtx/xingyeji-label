@@ -334,6 +334,9 @@ namespace XingYeJiLabel
         rowList.Add(new string[] { "原始生产日期", DateUtil.Format(v.origProdDate, L.dateSep) });
         rowList.Add(new string[] { "原始保质期", v.origShelf });
         rowList.Add(new string[] { "填写人", v.by });
+        // 填写人与储存方式各占一行（此前储存方式挤在最后一行右端）
+        if (!string.IsNullOrEmpty(v.storage))
+          rowList.Add(new string[] { "储存方式", v.storage });
       }
       rowList = OrderRows(rowList, open);   // 按用户自定义顺序输出（空配置 = 默认序）
 
@@ -364,13 +367,6 @@ namespace XingYeJiLabel
         double size = FitSize(line, rowSize, textW / Math.Max(0.2, sx), j.fontName, rowBold);
         AddText(j, pad + L.indentMm, top + i * rowStep, textW, rowH, line,
           size, rowBold, 0, sx, false);
-        string tail = (open && i == count - 1) ? v.storage : "";
-        if (!string.IsNullOrEmpty(tail))
-        {
-          AddText(j, pad, top + i * rowStep, innerW, rowH, tail,
-            FitSize(tail, size * 0.92, innerW / Math.Max(0.2, sx), j.fontName, rowBold),
-            rowBold, 2, sx, false);
-        }
       }
       return j;
     }
@@ -383,8 +379,8 @@ namespace XingYeJiLabel
     private static readonly string[] ProdKeys = { "prodDate", "shelf", "expiry", "storage", "by" };
     private static readonly string[] ProdNames = { "生产日期", "保质期", "到期日期", "储存方式", "填写人" };
     // 开封标签字段键 → 标签行首文字
-    private static readonly string[] OpenKeys = { "openDate", "openShelf", "openExpiry", "origProdDate", "origShelf", "by" };
-    private static readonly string[] OpenNames = { "开封日期", "开封保质期", "开封到期日期", "原始生产日期", "原始保质期", "填写人" };
+    private static readonly string[] OpenKeys = { "openDate", "openShelf", "openExpiry", "origProdDate", "origShelf", "by", "storage" };
+    private static readonly string[] OpenNames = { "开封日期", "开封保质期", "开封到期日期", "原始生产日期", "原始保质期", "填写人", "储存方式" };
 
     // 按配置顺序输出字段行；配置缺失/无效的字段自动排在末尾（不会丢行）
     private static List<string[]> OrderRows(List<string[]> rowList, bool open)

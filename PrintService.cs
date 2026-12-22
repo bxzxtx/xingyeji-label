@@ -20,14 +20,20 @@ namespace XingYeJiLabel
       this.paperH = paperH > 0 ? paperH : (jobs.Count > 0 ? jobs[0].paperH : 30);
       if (!string.IsNullOrEmpty(printerName))
       {
-        foreach (string name in PrinterSettings.InstalledPrinters)
+        // 枚举打印机依赖 spooler 服务；虚拟机里服务没开时这里抛「RPC 服务器不可用」，
+        // 降级为保持 PrinterName 为空（= 系统默认打印机），不让打印路径直接崩
+        try
         {
-          if (string.Equals(name, printerName, StringComparison.OrdinalIgnoreCase))
+          foreach (string name in PrinterSettings.InstalledPrinters)
           {
-            PrinterSettings.PrinterName = name;
-            break;
+            if (string.Equals(name, printerName, StringComparison.OrdinalIgnoreCase))
+            {
+              PrinterSettings.PrinterName = name;
+              break;
+            }
           }
         }
+        catch { /* 找不到目标打印机：交给系统默认 */ }
       }
       PrintController = new StandardPrintController();   // 不弹进度窗，静默出纸
       if (jobs.Count > 0) ApplyPaper(jobs[0]);

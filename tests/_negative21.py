@@ -179,11 +179,9 @@ try:
     else:
         print('case13 变红 OK (group entity persistence)')
     restore()
-    # 14) 截图体验修复摘掉：末字贴右/列宽自适应/窗高/网格列宽 → 「截图体验修复」断言应变红
+    # 14) 截图体验修复摘掉：紧凑列宽/窗高/网格列宽 → 「截图体验修复」断言应变红
     s = open(logic, encoding='utf-8').read()
-    s = s.replace('int w = i == t.Length - 1 ? Math.Max(1, r.Right - x) : ws[i] + gap + 2;',
-                  'int w = ws[i] + 2;')
-    s = s.replace('t.ColumnStyles[0] = new ColumnStyle(SizeType.Absolute, Math.Min(maxLbl, 190));',
+    s = s.replace('int colW = FormLabel.CompactWidth(labels, 150);',
                   '// negative21: fixed label column')
     s = s.replace('MinimumSize = new Size(700, 300);', 'MinimumSize = new Size(700, 560);')
     s = s.replace('cKind.HeaderText = "类型"; cKind.Width = 66;', 'cKind.HeaderText = "类型"; cKind.Width = 52;')
@@ -202,7 +200,7 @@ try:
                   'Math.Max(26, (int)(32 * s));')
     open(logic, 'w', encoding='utf-8').write(s)
     m = open(main, encoding='utf-8').read()
-    m = m.replace('Load += delegate { ApplyWindowFit(); ApplySplitterLayout(); };',
+    m = m.replace('Load += delegate { ApplyWindowFit(); ApplySplitterLayout(); ArrangeEditorRows(false); ArrangeEditorRows(true); };',
                   'Load += delegate { ApplySplitterLayout(); };')
     open(main, 'w', encoding='utf-8').write(m)
     out = run_verify()
@@ -250,9 +248,9 @@ try:
     restore()
     # 18) 三栏比例退回「中间宽右侧窄」→ 「split ratio」断言应变红
     s = open(logic, encoding='utf-8').read()
-    s = s.replace('int preview = (rw * 45) / 100;', 'int preview = (rw * 32) / 100;')
-    s = s.replace('rightSplit.Panel1MinSize = (rw * 35) / 100;', 'rightSplit.Panel1MinSize = (rw * 40) / 100;')
-    s = s.replace('rightSplit.Panel2MinSize = Math.Min(preview, (rw * 32) / 100);',
+    s = s.replace('int preview = (rw * 52) / 100;', 'int preview = (rw * 32) / 100;')
+    s = s.replace('rightSplit.Panel1MinSize = (rw * 32) / 100;', 'rightSplit.Panel1MinSize = (rw * 40) / 100;')
+    s = s.replace('rightSplit.Panel2MinSize = Math.Min(preview, (rw * 36) / 100);',
                   'rightSplit.Panel2MinSize = Math.Min(preview, (rw * 25) / 100);')
     open(logic, 'w', encoding='utf-8').write(s)
     out = run_verify()
@@ -346,10 +344,11 @@ try:
     shutil.copy(py_bak, py)
     os.remove(py_bak)
     restore()
-    # 25) 清除筛选按钮 + 份数行紧凑对齐摘掉 → 断言应变红
+    # 25) 清除筛选按钮样式 + 份数行移除摘掉 → 断言应变红
     s = open(main, encoding='utf-8').read()
     s = s.replace('MakeBtn("清除筛选", 76, delegate { ClearPresetFilters(); })', 'new Label()')
-    s = s.replace('numQty.AutoSize = false;', '// negative25: autoscale left on')
+    s = s.replace('btnClearFilter.BackColor = Theme.Accent;', '// negative25: no accent style')
+    s = s.replace('searchRow.BackColor = Color.White;', '// negative25: gray gap visible')
     s = s.replace('bottomBar.Height = 38;', 'bottomBar.Height = 48;')
     open(main, 'w', encoding='utf-8').write(s)
     out = run_verify()
@@ -385,7 +384,194 @@ try:
     else:
         print('case27 变红 OK (split ratio + diy row sort buttons)')
     restore()
+    # 28) 表单标签左对齐紧凑 + 括号换行还原成旧的宽列/不换行 → 新断言应变红
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('Text = full.Substring(0, p).TrimEnd() + "\\n" + full.Substring(p);',
+                  'Text = full;')
+    open(logic, 'w', encoding='utf-8').write(l)
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('CompactFormLabels(openTable, 150);', '// negative28: old 130px column')
+    open(main, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case28: 期望变红但 VERIFY OK')
+    else:
+        print('case28 变红 OK (left aligned compact form labels)')
+    restore()
+    # 29) 完整字段名 / 预设行内排序 / 开封储存方式下拉 / 防重影 / 份数 FixedHeight 还原 → 新断言应变红
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('SetLabelText(autoLbl, open ? "开封到期日期（自动）" : "到期日期（自动）");',
+                  'SetLabelText(autoLbl, open ? "开封到期（自动）" : "到期日期（自动）");')
+    l = l.replace('content.Invalidate(true);', '// negative29: no full repaint')
+    open(logic, 'w', encoding='utf-8').write(l)
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('OrderRow(prodTable, 1, "生产日期", txtProdDate, "prodDate", false);',
+                  'Row(prodTable, 1, "生产日期", txtProdDate);')
+    s = s.replace('Name = "txtStorageMirror", DropDownStyle = ComboBoxStyle.DropDown',
+                  'Name = "txtStorageMirror", DropDownStyle = ComboBoxStyle.DropDownList')
+    open(main, 'w', encoding='utf-8').write(s)
+    wpath = os.path.join(root, 'WheelNumeric.cs')
+    shutil.copy(wpath, wpath + '.ncbak29')
+    w = open(wpath, encoding='utf-8').read()
+    w = w.replace('SetStyle(ControlStyles.FixedHeight, false);', '// negative29: fixed height kept')
+    open(wpath, 'w', encoding='utf-8').write(w)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case29: 期望变红但 VERIFY OK')
+    else:
+        print('case29 变红 OK (full names + inline order + storage dropdown + no flicker)')
+    restore()
+    # 30) 弹窗字段行排序与主窗原子交换防抖摘掉 → 新断言应变红
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('dateBar = AddSortBar(t, r, "prodDate", "openDate"); r++;',
+                  '// negative30: no dialog sort bar')
+    l = l.replace('private void ArrangeDialogRows()', 'private void ArrangeDialogRowsRemoved()')
+    open(logic, 'w', encoding='utf-8').write(l)
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('for (int r = 0; r < t.RowCount; r++) t.RowStyles[r].Height = 32;',
+                  '// negative30: no row height reset')
+    open(main, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case30: 期望变红但 VERIFY OK')
+    else:
+        print('case30 变红 OK (dialog sort + atomic row swap)')
+    restore()
+    # 31) 排序按钮固定尺寸 / 交换显式落屏 / 主窗编辑区行序跟随保存顺序摘掉 → 新断言应变红
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('AutoSize = false, Size = new Size(20, 24)', 'AutoSize = false, Size = new Size(20, 90)')
+    l = l.replace('t.PerformLayout();\n      t.Invalidate(true);\n      t.Update();',
+                  '// negative31: no explicit repaint in dialog')
+    l = l.replace('ArrangeEditorRows(false);\n        ArrangeEditorRows(true);\n        RefreshPreview(); Save();',
+                  'RefreshPreview(); Save();')
+    l = l.replace('ArrangeEditorRows(false);\n      ArrangeEditorRows(true);\n      RefreshPreview(); Save();',
+                  'RefreshPreview(); Save();')
+    open(logic, 'w', encoding='utf-8').write(l)
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('ArrangeEditorRows(false); ArrangeEditorRows(true); };', '};')
+    s = s.replace('t.PerformLayout();\n      t.Invalidate(true);\n      t.Update();',
+                  '// negative31: no explicit repaint in main')
+    open(main, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case31: 期望变红但 VERIFY OK')
+    else:
+        print('case31 变红 OK (sort bar size + explicit repaint + editor row order)')
+    restore()
+    # 32) 填写人/储存方式拆行还原成合并 → 断言应变红
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('OrderRow(prodTable, 4, "储存方式", txtStorage, "storage", false);\n      OrderRow(prodTable, 5, "填写人", txtBy, "by", false);',
+                  'OrderRow(prodTable, 4, "储存方式 / 填写人", Pair(txtStorage, txtBy), "storage,by", false);')
+    s = s.replace('OrderRow(openTable, 6, "填写人", MakeByMirror(), "by", true);\n      OrderRow(openTable, 7, "储存方式", MakeStorageMirror(), "storage", true);',
+                  'OrderRow(openTable, 6, "填写人 / 储存方式", MakeByMirror(), "by", true);')
+    open(main, 'w', encoding='utf-8').write(s)
+    e = open(eng, encoding='utf-8').read()
+    e = e.replace('if (!string.IsNullOrEmpty(v.storage))', 'if (false)')
+    e = e.replace('tail = (open && i == count - 1)', 'tail = (false && i == count - 1)')
+    open(eng, 'w', encoding='utf-8').write(e)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case32: 期望变红但 VERIFY OK')
+    else:
+        print('case32 变红 OK (storage and by separate rows)')
+    restore()
+    # 33) 新增二级菜单/类型专属界面/字段顺序放大摘掉 → 断言应变红
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('PresetEditForm.AskNew(this, t, AllGroups(), out ordProd, out ordOpen)',
+                  'PresetEditForm.Ask(this, null, AllGroups(), out ordProd, out ordOpen)')
+    l = l.replace('if (fixedType != null) { typeRowLbl.Visible = false; type.Visible = false; }',
+                  '// negative33: type row visible')
+    l = l.replace('menu.Show(btnNewPreset, new Point(0, btnNewPreset.Height + 2));',
+                  '// negative33: no menu show')
+    l = l.replace('ClientSize = new Size(620, 460);', 'ClientSize = new Size(560, 320);')
+    l = l.replace('TableLayoutPanel t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(10) };',
+                  'TableLayoutPanel t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Padding = new Padding(10) };')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case33: 期望变红但 VERIFY OK')
+    else:
+        print('case33 变红 OK (new preset type menu + field order sizing)')
+    restore()
+    # 34) 搜索框垂直居中/菜单向上展开/弹窗收窄重居中摘掉 → 断言应变红
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('Panel searchInner = new Panel();', '// negative34: no inner panel')
+    s = s.replace('searchInner.Padding = new Padding(4, top, 2, 0);', '// negative34: no centering pad')
+    s = s.replace('searchInner.Controls.Add(search);', '// negative34: search not in inner')
+    open(main, 'w', encoding='utf-8').write(s)
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('menu.Location = new Point(scr.X, Math.Max(0, scr.Y - menu.Height - 2));', '// negative34: menu stays below')
+    l = l.replace('else if (fixedType == "open") { w = 560; h = 660; }', 'else if (fixedType == "open") { w = 720; h = 660; }')
+    l = l.replace('else if (fixedType == "prod") { w = 520; h = 580; }', 'else if (fixedType == "prod") { w = 660; h = 580; }')
+    l = l.replace('else if (p != null) w = p.t == "open" ? 560 : (p.t == "diy" ? 700 : 520);', '// negative34: edit width not synced')
+    l = l.replace('if (w < 700) MinimumSize = new Size(520, 300);', '// negative34: min width clamp restored')
+    l = l.replace('ClientSize = new Size(diy ? 700 : (open ? 560 : 520), ClientSize.Height);', '// negative34: no width follow')
+    l = l.replace('if (panelProdFields.Visible == wantProd && panelOpenFields.Visible == open) return;', '// negative34: no early exit')
+    l = l.replace('Control host = panelProdFields.Parent;', 'Control host = null;')
+    l = l.replace('this.Shown += delegate { FitDialogHeight(); };', '// negative34: no shown refit')
+    l = l.replace('if (Visible && Owner != null)', 'if (false && Visible && Owner != null)')
+    open(logic, 'w', encoding='utf-8').write(l)
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('cb.DrawItem += DrawKindComboItem;', '// negative34: no combo owner draw')
+    s = s.replace('cb.DrawItem -= DrawKindComboItem;', '// negative34: no combo owner draw')
+    s = s.replace('private static void DrawKindComboItem(object s, DrawItemEventArgs e)', 'private static void DrawKindComboItemX(object s, DrawItemEventArgs e)')
+    open(main, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case34: 期望变红但 VERIFY OK')
+    else:
+        print('case34 变红 OK (search center + upward menu + dialog width/center)')
+    restore()
+    # 35) 字母条键盘化/PyCode 修正表同步摘掉 → 断言应变红
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('AddLetterChip("←");', '// negative35: no backspace chip')
+    s = s.replace('UpdateLetterChipStyles();   // 手输或字母条追加的字母都会同步点亮对应字母键', '// negative35: no chip sync')
+    open(main, 'w', encoding='utf-8').write(s)
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('else search.Text += t.ToLowerInvariant();', '// negative35: no append')
+    l = l.replace('if (stripped != search.Text) search.Text = stripped;', '// negative35: no strip')
+    l = l.replace('bool letterKey = tag.Length == 1', 'bool letterKey = false && tag.Length == 1')
+    l = l.replace('49063, 49324, 49896, 50371, 50614, 50618', '49062, 49324, 49858, 50071, 50390, 50614')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case35: 期望变红但 VERIFY OK')
+    else:
+        print('case35 变红 OK (letter bar keyboard compose + synced py table)')
+    restore()
+    # 36) 字体切换刷新预览摘掉 → 断言应变红
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('cmbFont.SelectedIndexChanged += delegate { ReadLayoutUI(); RefreshPreview(); Save(); };',
+                  '// negative36: font switch no refresh')
+    open(main, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case36: 期望变红但 VERIFY OK')
+    else:
+        print('case36 变红 OK (font switch preview)')
+    # 37) 打印机枚举 RPC 防崩降级摘掉 → 断言应变红（PrintService 自备份自还原）
+    svc = os.path.join(root, 'PrintService.cs')
+    shutil.copy(svc, svc + '.psbak37')
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('枚举系统打印机失败（打印服务可能未启动）', 'negative37: no startup guard')
+    open(main, 'w', encoding='utf-8').write(s)
+    sv = open(svc, encoding='utf-8').read()
+    sv = sv.replace('找不到目标打印机：交给系统默认', 'negative37: no print guard')
+    open(svc, 'w', encoding='utf-8').write(sv)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case37: 期望变红但 VERIFY OK')
+    else:
+        print('case37 变红 OK (printer enum rpc guard)')
+    shutil.copy(svc + '.psbak37', svc)
+    os.remove(svc + '.psbak37')
+    restore()
+    shutil.copy(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29', os.path.join(root, 'WheelNumeric.cs'))
+    os.remove(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29')
 finally:
+    if os.path.exists(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29'):
+        shutil.copy(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29', os.path.join(root, 'WheelNumeric.cs'))
+        os.remove(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29')
     if os.path.exists(os.path.join(root, 'Pinyin.cs') + '.ncbak24'):
         shutil.copy(os.path.join(root, 'Pinyin.cs') + '.ncbak24', os.path.join(root, 'Pinyin.cs'))
         os.remove(os.path.join(root, 'Pinyin.cs') + '.ncbak24')
@@ -404,4 +590,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：27 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：37 个 case 全部证明会变红，还原后复绿')

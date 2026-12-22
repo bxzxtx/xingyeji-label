@@ -30,7 +30,7 @@ namespace XingYeJiLabel
     private ComboBox groupFilter;
     private ListBox lstPresets;
     private FlowLayoutPanel letterBar;
-    private string letterFilter = "";   // 空=全部；A-Z=按名称/拼音首字母过滤
+    // 字母条已并入搜索框：单击字母=追加进 search.Text 组合拼音首字母（旧 letterFilter 单字母过滤已废弃）
     private Label lblPresetCount;
     private ListBox lstLists;
     private DataGridView dgvListItems;
@@ -53,10 +53,10 @@ namespace XingYeJiLabel
     private Panel panelPreset, panelFree;
     private Panel panelProdFields, panelOpenFields;
     private TextBox txtTitle, txtProdDate, txtShelf, txtBy;
+    private Button btnNewPreset;   // 「新增」按钮：二级菜单锚点（弹出 生产/开封/DIY 类型选择）
     private ComboBox txtStorage;   // 储存方式：可编辑下拉，预置常温/冷藏/冷冻/阴凉干燥，清空=留空不打印
     private TextBox txtOpenDate, txtOpenShelf, txtOpenExpiry, txtOrigProd, txtOrigShelf;
     private Label lblExpiry;
-    private NumericUpDown numQty;
     private RadioButton rbClassic, rbDiy;
     private Panel panelClassic, panelDiy;
     private TextBox txtName, txtModel, txtSpec, txtPrice, txtDate, txtNote;
@@ -117,7 +117,7 @@ namespace XingYeJiLabel
       // 再连续重排三次，肉眼就是「翻书式」连闪。Load 阶段完成则首帧即最终布局。
       // 两条 Load handler 并存：ApplySplitterLayout 幂等，均在首帧前完成，不会闪烁。
       Load += delegate { ApplySplitterLayout(); };
-      Load += delegate { ApplyWindowFit(); ApplySplitterLayout(); };
+      Load += delegate { ApplyWindowFit(); ApplySplitterLayout(); ArrangeEditorRows(false); ArrangeEditorRows(true); };
     }
 
     // 主窗体尺寸贴合屏幕：设计尺寸 1140×900 在 125%/150% DPI 下会被自动放大到
@@ -153,7 +153,19 @@ namespace XingYeJiLabel
 
       cmbPrinter = new WheelCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
       cmbPrinter.Items.Add("（使用系统默认打印机）");
-      foreach (string pr in PrinterSettings.InstalledPrinters) cmbPrinter.Items.Add(pr);
+      try
+      {
+        foreach (string pr in PrinterSettings.InstalledPrinters) cmbPrinter.Items.Add(pr);
+      }
+      catch (Exception ex)
+      {
+        // 虚拟机/精简系统常没开 Print Spooler 服务：枚举打印机走 spooler RPC，
+        // 服务不在就抛「RPC 服务器不可用」。降级为只留默认选项，程序照常可用，
+        // 具体打印错误留给真正打印时再按需提示
+        MessageBox.Show("枚举系统打印机失败（打印服务可能未启动）\n" + ex.Message +
+          "\n\n仍可使用「系统默认打印机」继续编辑与预览；如需打印请在系统服务里启动 Print Spooler。",
+          "打印机列表不可用", MessageBoxButtons.OK, MessageBoxIcon.Information);
+      }
       bar.Items.Add(new ToolStripControlHost(cmbPrinter));
 
       // 纸张方向与打印机放在一起：横向=宽纸（宽>高），纵向=高纸（高>宽）。
@@ -346,8 +358,11 @@ namespace XingYeJiLabel
 
       // ---- 预设库 ----
       search = new TextBox();
-      search.Dock = DockStyle.Top;
-      search.Margin = new Padding(0, 0, 0, 6);
+      // 装进 searchRow 的内层面板（下面与内嵌「清除筛选」按钮同行）：无边框单行 TextBox
+      // 是固定高度（Dock 只能拉宽、高度锁死且顶格摆放 → 光标贴顶），垂直居中由内面板留白完成
+      search.Dock = DockStyle.Fill;
+      search.BorderStyle = BorderStyle.None;
+      search.Margin = new Padding(0);
 
       // 类型筛选 tab 栏（替代下拉）：全部 / 生产 / 开封 / DIY，点选即切换
       typeBar = new FlowLayoutPanel
@@ -364,7 +379,11 @@ namespace XingYeJiLabel
       AddTypeChip("开封", 2);
       AddTypeChip("DIY", 3);
       UpdateTypeChipStyles();
-      search.TextChanged += delegate { if (!updating) RefreshPresetList(); };
+      search.TextChanged += delegate
+      {
+        if (!updating) RefreshPresetList();
+        UpdateLetterChipStyles();   // 手输或字母条追加的字母都会同步点亮对应字母键
+      };
 
       // 分组筛选：选项按预设库实际分组动态生成（BindGroupFilter）
       groupFilter = new WheelCombo();
@@ -387,6 +406,7 @@ namespace XingYeJiLabel
         Padding = new Padding(0, 0, 0, 2)
       };
       AddLetterChip("全部");
+      AddLetterChip("←");   // 撤掉最后追加的一个字母
       for (char c = 'A'; c <= 'Z'; c++) AddLetterChip(c.ToString());
       UpdateLetterChipStyles();
 
@@ -409,7 +429,7 @@ namespace XingYeJiLabel
       lblPresetCount.Height = 22;
       lblPresetCount.TextAlign = ContentAlignment.MiddleLeft;
 
-      Button btnNewPreset = MakeBtn("新增", 52, delegate { NewPreset(); });
+      btnNewPreset = MakeBtn("新增", 52, delegate { NewPreset(); });
       Button btnEditPreset = MakeBtn("编辑", 52, delegate { EditPreset(); });
       Button btnGroupMgr = MakeBtn("分组管理", 76, delegate { ManageGroups(); });
       editGated.Add(btnNewPreset);
@@ -420,21 +440,53 @@ namespace XingYeJiLabel
         MakeBtn("全部加入", 76, delegate { AddFilteredToQueue(); }),
         btnNewPreset, btnEditPreset, btnGroupMgr);
 
-      // 搜索标题行：左侧说明 + 右侧「清除筛选」一键清空 搜索词/类型/分组/字母 四项条件
+      // 搜索标题行：仅左侧说明文字（「清除筛选」已移到下面与输入框同一行）
       Panel searchHead = new Panel();
       searchHead.Dock = DockStyle.Top;
-      searchHead.Height = 30;
+      searchHead.Height = 26;
       searchHead.Margin = new Padding(0);
       Label lblSearch = new Label();
       lblSearch.Text = "搜索 / 筛选（双击加入队列）";
       lblSearch.Dock = DockStyle.Fill;
       lblSearch.TextAlign = ContentAlignment.MiddleLeft;
       lblSearch.ForeColor = Color.DimGray;
-      Button btnClearFilter = MakeBtn("清除筛选", 76, delegate { ClearPresetFilters(); });
-      btnClearFilter.Dock = DockStyle.Right;
-      btnClearFilter.Margin = new Padding(4, 1, 0, 1);
       searchHead.Controls.Add(lblSearch);
-      searchHead.Controls.Add(btnClearFilter);
+
+      // 搜索输入行：外层面板画输入框边框并垫白底。无边框单行 TextBox 是固定高度控件
+      //（Dock=Fill 只拉宽、高度锁在字体首选值且顶格摆放 → 光标贴顶、剩余露底色），
+      // 套一层内面板按字体首选高度算上下留白，输入区垂直居中、整行同白无高度差；
+      // 「清除筛选」内嵌居右（Dock=Right 自动与整行同高）：强调色底 + 白字，
+      // Tag 非空让 Theme.Apply 跳过通用按钮样式，避免被盖回白底深字
+      Panel searchRow = new Panel();
+      searchRow.Dock = DockStyle.Top;
+      searchRow.Height = 26;
+      searchRow.Margin = new Padding(0, 0, 0, 6);
+      searchRow.Padding = new Padding(0);
+      searchRow.BorderStyle = BorderStyle.FixedSingle;
+      searchRow.BackColor = Color.White;
+      Panel searchInner = new Panel();
+      searchInner.Dock = DockStyle.Fill;
+      searchInner.BackColor = Color.White;
+      searchInner.Resize += delegate
+      {
+        // 留白 = (行内高 − 字体首选高) / 2：输入框恰好占满居中区，文字/光标垂直居中
+        int pref = search.PreferredHeight;
+        int top = Math.Max(0, (searchInner.ClientSize.Height - pref) / 2);
+        searchInner.Padding = new Padding(4, top, 2, 0);
+      };
+      searchRow.Controls.Add(searchInner);
+      searchInner.Controls.Add(search);
+      Button btnClearFilter = MakeBtn("清除筛选", 76, delegate { ClearPresetFilters(); });
+      btnClearFilter.Tag = "embedded";
+      btnClearFilter.FlatStyle = FlatStyle.Flat;
+      btnClearFilter.FlatAppearance.BorderSize = 0;
+      btnClearFilter.BackColor = Theme.Accent;
+      btnClearFilter.ForeColor = Color.White;
+      btnClearFilter.UseVisualStyleBackColor = false;
+      btnClearFilter.Font = new Font("Microsoft YaHei UI", 8.25F);
+      btnClearFilter.Dock = DockStyle.Right;
+      btnClearFilter.Margin = new Padding(0);
+      searchRow.Controls.Add(btnClearFilter);
 
       Panel p1 = new Panel();
       p1.Dock = DockStyle.Fill;
@@ -445,7 +497,7 @@ namespace XingYeJiLabel
       p1.Controls.Add(typeBar);
       p1.Controls.Add(groupFilter);   // 紧挨分类筛选（停靠为反向添加序，相邻添加即相邻显示）
       p1.Controls.Add(letterBar);
-      p1.Controls.Add(search);
+      p1.Controls.Add(searchRow);
       p1.Controls.Add(searchHead);
       tabPreset.Controls.Add(p1);
 
@@ -757,28 +809,32 @@ namespace XingYeJiLabel
       lblExpiry = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
 
       panelProdFields = new Panel(); panelProdFields.Dock = DockStyle.Top; panelProdFields.AutoSize = true;
-      TableLayoutPanel prodTable = Table(5);
-      Row(prodTable, 0, "品名 / 标题", txtTitle);
-      Row(prodTable, 1, "生产日期", txtProdDate);
-      Row(prodTable, 2, "保质期", txtShelf);
-      Row(prodTable, 3, "到期日期（自动）", lblExpiry);
-      // 标签版面顺序：填写人在储存方式之前（与打印输出一致）
-      Row(prodTable, 4, "储存方式 / 填写人", Pair(txtStorage, txtBy));
+      TableLayoutPanel prodTable = OrderTable(6);
+      OrderRow(prodTable, 0, "品名 / 标题", txtTitle, "", false);
+      OrderRow(prodTable, 1, "生产日期", txtProdDate, "prodDate", false);
+      OrderRow(prodTable, 2, "保质期", txtShelf, "shelf", false);
+      OrderRow(prodTable, 3, "到期日期（自动）", lblExpiry, "expiry", false);
+      // 填写人与储存方式是两行内容：编辑区两行、打印输出也各占一行（不再合并）
+      OrderRow(prodTable, 4, "储存方式", txtStorage, "storage", false);
+      OrderRow(prodTable, 5, "填写人", txtBy, "by", false);
+      CompactFormLabels(prodTable, 150);
       panelProdFields.Controls.Add(prodTable);
 
       panelOpenFields = new Panel(); panelOpenFields.Dock = DockStyle.Top; panelOpenFields.AutoSize = true;
-      TableLayoutPanel openTable = Table(7);
-      Row(openTable, 0, "品名 / 标题", MakeTitleMirror());
-      Row(openTable, 1, "开封日期", txtOpenDate);
-      Row(openTable, 2, "开封保质期", txtOpenShelf);
-      Row(openTable, 3, "开封到期日期（自动）", txtOpenExpiry);
-      Row(openTable, 4, "原始生产日期", txtOrigProd);
-      Row(openTable, 5, "原始保质期", txtOrigShelf);
-      Row(openTable, 6, "填写人 / 储存方式", MakeByStorageMirror());
+      TableLayoutPanel openTable = OrderTable(8);
+      OrderRow(openTable, 0, "品名 / 标题", MakeTitleMirror(), "", true);
+      OrderRow(openTable, 1, "开封日期", txtOpenDate, "openDate", true);
+      OrderRow(openTable, 2, "开封保质期", txtOpenShelf, "openShelf", true);
+      OrderRow(openTable, 3, "开封到期日期（自动）", txtOpenExpiry, "openExpiry", true);
+      OrderRow(openTable, 4, "原始生产日期", txtOrigProd, "origProdDate", true);
+      OrderRow(openTable, 5, "原始保质期", txtOrigShelf, "origShelf", true);
+      OrderRow(openTable, 6, "填写人", MakeByMirror(), "by", true);
+      OrderRow(openTable, 7, "储存方式", MakeStorageMirror(), "storage", true);
+      CompactFormLabels(openTable, 150);
       panelOpenFields.Controls.Add(openTable);
 
       Label hint = new Label();
-      hint.Text = "提示：点左侧预设即可填入；份数可在下方改，再“加入队列”。";
+      hint.Text = "提示：点左侧预设即可填入；加入队列默认 1 份，份数在打印队列里直接修改。";
       hint.Dock = DockStyle.Top;
       hint.Height = 20;
       hint.ForeColor = Color.DimGray;
@@ -833,6 +889,7 @@ namespace XingYeJiLabel
       Row(t2, 4, "日期", Pair(txtDate, cbShowDate));
       Row(t2, 5, "备注", Pair(txtNote, cbShowNote));
       Row(t2, 6, "边框", cbFreeBorder);
+      CompactFormLabels(t2, 90);
       panelClassic.Controls.Add(t2);
 
       panelDiy = new Panel();
@@ -851,6 +908,17 @@ namespace XingYeJiLabel
       kindTbl.Rows.Add("行", "row");
       kindTbl.Rows.Add("段落", "para");
       dgvDiy.Columns.Add(new DataGridViewComboBoxColumn { Name = "Kind", HeaderText = "类型", Width = 70, DataSource = kindTbl, DisplayMember = "cn", ValueMember = "val", FlatStyle = FlatStyle.Popup });
+      // 类型下拉弹出列表自绘：DataGridViewComboBox 的 Popup/Flat 弹出列表在 Win7 上
+      // 未悬停项会被渲染成黑块（用户实测：鼠标一移出就全黑、「行」字不可见）。接管编辑控件
+      // 的 DrawItem：常规项白底深字、悬停/选中项 Highlight 蓝底白字，主题内自绘可控。
+      dgvDiy.EditingControlShowing += delegate(object sender, DataGridViewEditingControlShowingEventArgs e)
+      {
+        ComboBox cb = e.Control as ComboBox;
+        if (cb == null) return;
+        cb.DrawMode = DrawMode.OwnerDrawFixed;
+        cb.DrawItem -= DrawKindComboItem;   // 每次进入编辑都会触发本事件，防重复挂接
+        cb.DrawItem += DrawKindComboItem;
+      };
       dgvDiy.Columns.Add(new DataGridViewTextBoxColumn { Name = "Label", HeaderText = "字段名", Width = 100 });
       dgvDiy.Columns.Add(new DataGridViewTextBoxColumn { Name = "Value", HeaderText = "内容", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
       dgvDiy.Columns.Add(new DataGridViewTextBoxColumn { Name = "Right", HeaderText = "行尾", Width = 80 });
@@ -890,38 +958,27 @@ namespace XingYeJiLabel
       panelFree.Controls.Add(panelClassic);
       panelFree.Controls.Add(fmode);
 
-      numQty = Num(1, 99, 1, 0);
-      // 份数输入 + 三个操作按钮：改等宽表格布局（原 FlowLayoutPanel WrapContents=false，
-      // 窄栏里右侧「删除预设」被裁成「删除预」）。份数/输入框固定列，三按钮均分撑满。
+      // 份数行已移除：加入队列固定 1 份，份数在打印队列里直接修改（−/+ 或手输）。
+      // 三个操作按钮等宽表格布局撑满（原 FlowLayoutPanel WrapContents=false，
+      // 窄栏里右侧「删除预设」被裁成「删除预」）。
       TableLayoutPanel qtyPanel = new TableLayoutPanel();
       qtyPanel.Dock = DockStyle.Fill;
-      qtyPanel.ColumnCount = 5;
+      qtyPanel.ColumnCount = 3;
       qtyPanel.RowCount = 1;
       qtyPanel.Margin = Padding.Empty;
       qtyPanel.Padding = Padding.Empty;
       qtyPanel.ColumnStyles.Clear();
-      qtyPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 40F));
-      qtyPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 62F));
-      for (int qc = 2; qc < 5; qc++) qtyPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / 3));
+      for (int qc = 0; qc < 3; qc++) qtyPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / 3));
       qtyPanel.RowStyles.Clear();
       qtyPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-      // 文字垂直居中：此前 Padding(0,8,0,0) 把「份数」压低 8px，与输入框/按钮不齐
-      Label qtyLbl = new Label { Text = "份数", AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(2, 2, 0, 2) };
-      // NumericUpDown 默认 AutoSize=true，Dock=Fill 时高度被锁在首选高度（比按钮矮一截）；
-      // 关掉 AutoSize 后与三按钮同高、上下边缘完全对齐
-      numQty.AutoSize = false;
-      numQty.Dock = DockStyle.Fill;
-      numQty.Margin = new Padding(2, 2, 2, 2);
-      qtyPanel.Controls.Add(qtyLbl, 0, 0);
-      qtyPanel.Controls.Add(numQty, 1, 0);
       Button btnAddQ = MakeBtn("+ 加入队列", 92, delegate { AddCurrentToQueue(); });
       Button btnEditPreset2 = MakeBtn("编辑预设", 76, delegate { EditPreset(); });
       Button btnDelPreset2 = MakeBtn("删除预设", 76, delegate { DeletePreset(); });
       editGated.Add(btnEditPreset2);
       editGated.Add(btnDelPreset2);
-      qtyPanel.Controls.Add(btnAddQ, 2, 0);
-      qtyPanel.Controls.Add(btnEditPreset2, 3, 0);
-      qtyPanel.Controls.Add(btnDelPreset2, 4, 0);
+      qtyPanel.Controls.Add(btnAddQ, 0, 0);
+      qtyPanel.Controls.Add(btnEditPreset2, 1, 0);
+      qtyPanel.Controls.Add(btnDelPreset2, 2, 0);
       foreach (Control qc2 in qtyPanel.Controls)
       {
         Button qb = qc2 as Button;
@@ -970,7 +1027,14 @@ namespace XingYeJiLabel
       {
         int w = content.ClientSize.Width;
         if (content.VerticalScroll.Visible) w -= SystemInformation.VerticalScrollBarWidth;
-        if (w > 40) stack.Width = w;
+        // 宽度未变时不重复赋值：content.Layout → stack.Width → 再次 Layout 会形成布局回环，
+        // 是切换模式时经典字段多次重绘叠影的诱因之一
+        if (w > 40 && stack.Width != w)
+        {
+          stack.SuspendLayout();
+          stack.Width = w;
+          stack.ResumeLayout(false);
+        }
       };
       content.Resize += fixWidth;
       content.Layout += delegate(object sender, LayoutEventArgs e) { fixWidth(sender, e); };
@@ -995,18 +1059,18 @@ namespace XingYeJiLabel
       return t;
     }
 
-    private Control MakeStorageByMirror()
+    private Control MakeByMirror()
     {
-      TextBox a = new TextBox { Dock = DockStyle.Fill, Margin = new Padding(2), Name = "txtStorageMirror" };
-      TextBox b = new TextBox { Dock = DockStyle.Fill, Margin = new Padding(2), Name = "txtByMirror" };
-      // 展示顺序与标签版面一致：填写人在前、储存方式在后
-      return Pair(b, a);
+      // 开封标签「填写人」镜像框（独立一行，编辑主字段时双向同步）
+      return new TextBox { Dock = DockStyle.Fill, Margin = new Padding(2), Name = "txtByMirror" };
     }
 
-    private Control MakeByStorageMirror()
+    private Control MakeStorageMirror()
     {
-      // 与 MakeStorageByMirror 相同的镜像控件；新名称更贴合「填写人 / 储存方式」的展示顺序
-      return MakeStorageByMirror();
+      // 开封标签的储存方式也能下拉选择（此前是纯 TextBox，只能手打），与生产标签一致
+      WheelCombo a = new WheelCombo { Dock = DockStyle.Fill, Margin = new Padding(2), Name = "txtStorageMirror", DropDownStyle = ComboBoxStyle.DropDown };
+      a.Items.AddRange(new object[] { "常温", "冷藏", "冷冻", "阴凉干燥" });
+      return a;
     }
 
     private void FillDiySample()
@@ -1108,6 +1172,9 @@ namespace XingYeJiLabel
       numLabelW.ValueChanged += delegate { ReadLayoutUI(true); RefreshPreview(); Save(); };
       numLabelH.ValueChanged += delegate { ReadLayoutUI(true); RefreshPreview(); Save(); };
       cmbPaper.SelectedIndexChanged += delegate { ApplyPaperPreset(); };
+      // DropDownList 下拉切换选择不触发 TextChanged（.NET 已知怪癖），字体换了预览不刷新；
+      // 与其它下拉一致挂 SelectedIndexChanged，TextChanged 保留兜底程序化赋值路径（幂等，重复触发无害）
+      cmbFont.SelectedIndexChanged += delegate { ReadLayoutUI(); RefreshPreview(); Save(); };
       cmbFont.TextChanged += delegate { ReadLayoutUI(); RefreshPreview(); Save(); };
       // 方向切换：横向=宽纸、纵向=高纸，直接交换纸宽/纸高（不引入隐藏状态）
       cmbOrientation.SelectedIndexChanged += delegate
@@ -1217,6 +1284,20 @@ namespace XingYeJiLabel
     }
 
     private static TextBox Tb() { return new TextBox { Dock = DockStyle.Fill, Margin = new Padding(2) }; }
+
+    // DIY「类型」下拉弹出项自绘（配合 EditingControlShowing 挂接）：
+    // 常规项白底深字（Popup 弹出列表默认把未悬停项画成黑块），悬停/选中项系统 Highlight 蓝底白字
+    private static void DrawKindComboItem(object s, DrawItemEventArgs e)
+    {
+      ComboBox cb = (ComboBox)s;
+      if (e.Index < 0) return;
+      bool sel = (e.State & DrawItemState.Selected) != DrawItemState.None;
+      using (SolidBrush bg = new SolidBrush(sel ? SystemColors.Highlight : Color.White))
+        e.Graphics.FillRectangle(bg, e.Bounds);
+      string text = cb.GetItemText(cb.Items[e.Index]);
+      using (SolidBrush fg = new SolidBrush(sel ? Color.White : Theme.Text))
+        e.Graphics.DrawString(text, e.Font, fg, e.Bounds.X + 2, e.Bounds.Y + 1);
+    }
     // AutoSize + Dock=Fill 会互相打架：AutoSize 按文字理想宽度算、Dock 又拉伸，
     // 窄列里 CheckBox 文字被裁（截图「显示标签边框」→「显示标」）。
     // 去掉 AutoSize，纯 Fill + 左对齐，文字随列宽完整显示。
@@ -1241,7 +1322,7 @@ namespace XingYeJiLabel
       t.RowCount = rows;
       t.AutoSize = true;
       t.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-      t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130));
+      t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));   // 初值，随后 CompactFormLabels 按实测主标题收紧
       t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
       for (int i = 0; i < rows; i++) t.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
       return t;
@@ -1249,9 +1330,151 @@ namespace XingYeJiLabel
 
     private static void Row(TableLayoutPanel t, int idx, string label, Control c)
     {
-      t.Controls.Add(new Label { Text = label, TextAlign = ContentAlignment.MiddleLeft, Dock = DockStyle.Fill, AutoEllipsis = true }, 0, idx);
+      FormLabel l = new FormLabel { Text = label, Dock = DockStyle.Fill, Padding = new Padding(0, 0, 6, 0) };
+      l.FullText = label;
+      t.Controls.Add(l, 0, idx);
       c.Margin = new Padding(2);
       t.Controls.Add(c, 1, idx);
+    }
+
+    // 表单标签紧凑左对齐：列宽按最长「主标题」实测（去掉（自动）等说明），
+    // 与输入框保持紧凑距离；超长标题换行后按字体实测增高所在行，两行与表单垂直居中对齐。
+    private static void CompactFormLabels(TableLayoutPanel t, int maxCap)
+    {
+      List<FormLabel> labels = new List<FormLabel>();
+      foreach (Control c in t.Controls)
+      {
+        FormLabel fl = c as FormLabel;
+        if (fl != null) labels.Add(fl);
+      }
+      int colW = FormLabel.CompactWidth(labels, maxCap);
+      t.ColumnStyles[0] = new ColumnStyle(SizeType.Absolute, colW);
+      for (int i = 0; i < t.RowCount; i++)
+      {
+        foreach (FormLabel fl in labels)
+        {
+          if (t.GetRow(fl) != i) continue;
+          fl.Layout(colW);
+          if (fl.Text.IndexOf('\n') >= 0 && t.RowStyles[i].SizeType == SizeType.Absolute)
+          {
+            int h = FormLabel.TwoLineHeight(fl.Font);
+            if (t.RowStyles[i].Height < h) t.RowStyles[i].Height = h;
+          }
+        }
+      }
+    }
+
+    // 预设标签字段行：三列 = 标签 / 输入框 / ↑↓ 行内排序按钮。
+    // 行内排序直接改 d.fieldOrderProd / fieldOrderOpen（与菜单「字段顺序...」共用同一配置），
+    // 打印引擎按此顺序输出，所见即所得。
+    private static TableLayoutPanel OrderTable(int rows)
+    {
+      TableLayoutPanel t = new TableLayoutPanel();
+      t.Dock = DockStyle.Top;
+      t.ColumnCount = 3;
+      t.RowCount = rows;
+      t.AutoSize = true;
+      t.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+      t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
+      t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+      t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 52));
+      for (int i = 0; i < rows; i++) t.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
+      return t;
+    }
+
+    private void OrderRow(TableLayoutPanel t, int idx, string label, Control c, string keys, bool open)
+    {
+      Row(t, idx, label, c);
+      TableLayoutPanel btns = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 3, 0, 3), ColumnCount = 2, RowCount = 1, Tag = keys };
+      btns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+      btns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+      btns.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+      Font f = new Font("Microsoft YaHei UI", 8F);
+      Button up = new Button { Text = "↑", Dock = DockStyle.Fill, Margin = new Padding(0, 0, 1, 0), Font = f, FlatStyle = FlatStyle.Popup };
+      Button down = new Button { Text = "↓", Dock = DockStyle.Fill, Margin = new Padding(1, 0, 0, 0), Font = f, FlatStyle = FlatStyle.Popup };
+      up.Click += delegate { MoveOrderRow(t, btns, -1, open); };
+      down.Click += delegate { MoveOrderRow(t, btns, 1, open); };
+      btns.Controls.Add(up, 0, 0);
+      btns.Controls.Add(down, 1, 0);
+      t.Controls.Add(btns, 2, idx);
+    }
+
+    private void MoveOrderRow(TableLayoutPanel t, Control btnBar, int delta, bool open)
+    {
+      int i = t.GetRow(btnBar), j = i + delta;
+      if (i < 0 || j < 0 || j >= t.RowCount) return;
+      // ↓ 方向抖动厉害的两个根因：
+      // ① 六次 SetRow 逐列交换，每次都触发一次中间布局/局部重绘，控件在中间位置闪帧（重影）；
+      // ② 双行标签（如「到期日期（自动）」）所在行被 CompactFormLabels 增高后「只增不减」，
+      //    向下交换把双行需求带进新行、旧行保留多余高度 → 表逐次变高 → content 滚动条反复
+      //    出现/消失 → 栏宽反复变化 → 全面板重新换行，连续抖动。向上交换通常落入已增高
+      //    的行所以看不出来。修复：挂起整条布局链一次交换，交换后把行高重置回 32px 基准
+      //    再跑 CompactFormLabels（高度只取决于双行标签数量，与排列顺序无关，不再累计增高）。
+      bool prev = updating; updating = true;
+      TableLayoutPanel stack = panelPreset.Parent as TableLayoutPanel;
+      Control content = stack == null ? null : stack.Parent;
+      Panel scrollHost = content as Panel;
+      Point scrollPos = scrollHost != null ? scrollHost.AutoScrollPosition : Point.Empty;
+      if (content != null) content.SuspendLayout();
+      if (stack != null) stack.SuspendLayout();
+      if (t.Parent != null) t.Parent.SuspendLayout();
+      t.SuspendLayout();
+      try
+      {
+        // 三列整体互换（标签 + 输入框 + 按钮栏），行的 keys 随按钮栏 Tag 一起交换
+        for (int col = 0; col < 3; col++)
+        {
+          Control a = t.GetControlFromPosition(col, i);
+          Control b = t.GetControlFromPosition(col, j);
+          if (a != null) t.SetRow(a, j);
+          if (b != null) t.SetRow(b, i);
+        }
+        for (int r = 0; r < t.RowCount; r++) t.RowStyles[r].Height = 32;
+        CompactFormLabels(t, 150);
+      }
+      finally
+      {
+        t.ResumeLayout(false);
+        if (t.Parent != null) t.Parent.ResumeLayout(false);
+        if (stack != null) stack.ResumeLayout(false);
+        if (content != null) content.ResumeLayout(false);
+      }
+      // 显式重排 + 重绘：ResumeLayout(false) 不触发布局，确保交换后的行位立即上屏
+      t.PerformLayout();
+      t.Invalidate(true);
+      t.Update();
+      if (content != null)
+      {
+        content.PerformLayout();
+        // 焦点随按钮移到可视区外会让 AutoScroll 跳一下：恢复交换前的滚动位置
+        if (scrollHost != null && scrollPos.Y != 0)
+          scrollHost.AutoScrollPosition = new Point(-scrollPos.X, -scrollPos.Y);
+        content.Invalidate(true);
+        content.Update();
+      }
+      string order = RebuildFieldOrder(t, open);
+      if (open) { d.fieldOrderOpen = order; LabelBuilder.FieldOrderOpen = order; }
+      else { d.fieldOrderProd = order; LabelBuilder.FieldOrderProd = order; }
+      updating = prev;
+      RefreshPreview(); Save();
+      Status("字段顺序已更新");
+    }
+
+    private static string RebuildFieldOrder(TableLayoutPanel t, bool open)
+    {
+      List<string> keys = new List<string>();
+      for (int r = 0; r < t.RowCount; r++)
+      {
+        Control bar = t.GetControlFromPosition(2, r);
+        string ks = bar == null ? "" : (bar.Tag as string ?? "");
+        foreach (string raw in ks.Split(','))
+        {
+          string k = raw.Trim();
+          if (k.Length > 0 && !keys.Contains(k)) keys.Add(k);
+        }
+      }
+      foreach (string k in LabelBuilder.OrderKeys(open)) if (!keys.Contains(k)) keys.Add(k);
+      return string.Join(",", keys.ToArray());
     }
 
     // 排版设置专用：一行两组“标签 + 控件”，共 4 列，让参数一屏显示更多
