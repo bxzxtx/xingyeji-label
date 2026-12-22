@@ -346,6 +346,45 @@ try:
     shutil.copy(py_bak, py)
     os.remove(py_bak)
     restore()
+    # 25) 清除筛选按钮 + 份数行紧凑对齐摘掉 → 断言应变红
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('MakeBtn("清除筛选", 76, delegate { ClearPresetFilters(); })', 'new Label()')
+    s = s.replace('numQty.AutoSize = false;', '// negative25: autoscale left on')
+    s = s.replace('bottomBar.Height = 38;', 'bottomBar.Height = 48;')
+    open(main, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case25: 期望变红但 VERIFY OK')
+    else:
+        print('case25 变红 OK (clear filter + qty row alignment)')
+    restore()
+    # 26) 开封镜像恢复只读 + 移出编辑链 → 断言应变红
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('t.Dock = DockStyle.Fill;\n      t.Margin = new Padding(2);\n      t.Name = "txtTitleMirror";',
+                  't.Dock = DockStyle.Fill;\n      t.ReadOnly = true;\n      t.Name = "txtTitleMirror";')
+    open(main, 'w', encoding='utf-8').write(s)
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('"txtTitleMirror", "txtStorageMirror", "txtByMirror"', '"no_such_mirror"')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case26: 期望变红但 VERIFY OK')
+    else:
+        print('case26 变红 OK (open preset editable mirrors)')
+    restore()
+    # 27) 三栏比例回 45 + 摘掉 DIY 条目行内排序按钮 → 断言应变红
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('int preview = (rw * 52) / 100;', 'int preview = (rw * 45) / 100;')
+    open(logic, 'w', encoding='utf-8').write(l)
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('dgvDiy.Columns.Add(cDiyUp);', '// negative27: no up button')
+    open(main, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case27: 期望变红但 VERIFY OK')
+    else:
+        print('case27 变红 OK (split ratio + diy row sort buttons)')
+    restore()
 finally:
     if os.path.exists(os.path.join(root, 'Pinyin.cs') + '.ncbak24'):
         shutil.copy(os.path.join(root, 'Pinyin.cs') + '.ncbak24', os.path.join(root, 'Pinyin.cs'))
@@ -365,4 +404,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：24 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：27 个 case 全部证明会变红，还原后复绿')

@@ -87,16 +87,22 @@ namespace XingYeJiLabel
         Save();
       };
 
-      Control[] editFields = new Control[] {
+      List<Control> editFields = new List<Control>(new Control[] {
         txtTitle, txtProdDate, txtShelf, txtStorage, txtBy,
         txtOpenDate, txtOpenShelf, txtOrigProd, txtOrigShelf,
         txtName, txtModel, txtSpec, txtPrice, txtDate, txtNote, txtDiyTitle
-      };
+      });
+      // 开封标签的品名/填写人/储存方式镜像框一并纳入编辑链：改镜像即改主字段并刷新预览/落盘
+      foreach (string mn in new string[] { "txtTitleMirror", "txtStorageMirror", "txtByMirror" })
+      {
+        Control[] found = Controls.Find(mn, true);
+        if (found.Length > 0) editFields.Add(found[0]);
+      }
       foreach (Control c in editFields)
       {
         c.TextChanged += delegate
         {
-          if (updating) return;
+          if (updating || mirrorSyncing) return;
           SyncMirrors();
           CollectEditor();
           RefreshPreview();
@@ -190,6 +196,7 @@ namespace XingYeJiLabel
     // （窗体数百控件），且 4 个日期/保质期字段还重复注册了 SyncMirrors——每敲一个字符要跑
     // 6 次全树查找。改为首次查找后缓存，且值未变化时不写 Text（避免无谓重绘）。
     private TextBox mirrorTitle, mirrorStorage, mirrorBy;
+    private bool mirrorSyncing;   // 防止主字段→镜像→主字段的回环触发
 
     private void SyncMirrors()
     {
@@ -202,9 +209,14 @@ namespace XingYeJiLabel
         all = Controls.Find("txtByMirror", true);
         if (all.Length > 0) mirrorBy = all[0] as TextBox;
       }
-      if (mirrorTitle != null && mirrorTitle.Text != txtTitle.Text) mirrorTitle.Text = txtTitle.Text;
-      if (mirrorStorage != null && mirrorStorage.Text != txtStorage.Text) mirrorStorage.Text = txtStorage.Text;
-      if (mirrorBy != null && mirrorBy.Text != txtBy.Text) mirrorBy.Text = txtBy.Text;
+      mirrorSyncing = true;
+      try
+      {
+        if (mirrorTitle != null && mirrorTitle.Text != txtTitle.Text) mirrorTitle.Text = txtTitle.Text;
+        if (mirrorStorage != null && mirrorStorage.Text != txtStorage.Text) mirrorStorage.Text = txtStorage.Text;
+        if (mirrorBy != null && mirrorBy.Text != txtBy.Text) mirrorBy.Text = txtBy.Text;
+      }
+      finally { mirrorSyncing = false; }
     }
 
     private void ApplyMode()
@@ -597,6 +609,21 @@ namespace XingYeJiLabel
       return Pinyin.IsLowerAscii(q) && Pinyin.IsSubSeq(q, initials);
     }
 
+    // 一键清除全部筛选条件：搜索词 / 类型 / 分组 / 字母索引
+    private void ClearPresetFilters()
+    {
+      bool prev = updating;
+      updating = true;
+      search.Text = "";
+      letterFilter = "";
+      typeFilter = 0;
+      if (groupFilter != null) groupFilter.SelectedIndex = 0;
+      updating = prev;
+      UpdateLetterChipStyles();
+      UpdateTypeChipStyles();
+      RefreshPresetList();
+    }
+
     private List<Preset> FilteredPresets()
     {
       string q = search.Text.Trim().ToLowerInvariant();
@@ -850,10 +877,15 @@ namespace XingYeJiLabel
     private void MoveDiy(int delta)
     {
       if (dgvDiy.CurrentRow == null || dgvDiy.CurrentRow.Index < 0) return;
-      int i = dgvDiy.CurrentRow.Index;
+      MoveDiyAt(dgvDiy.CurrentRow.Index, delta);
+    }
+
+    private void MoveDiyAt(int i, int delta)
+    {
+      dgvDiy.EndEdit();
       CollectDiy();
       int j = i + delta;
-      if (j < 0 || j >= d.draft.diyRows.Count) return;
+      if (i < 0 || j < 0 || i >= d.draft.diyRows.Count || j >= d.draft.diyRows.Count) return;
       DiyRow r = d.draft.diyRows[i];
       d.draft.diyRows.RemoveAt(i);
       d.draft.diyRows.Insert(j, r);
@@ -994,9 +1026,9 @@ namespace XingYeJiLabel
         int rw = rightSplit.Width;
         if (rw > 560)
         {
-          int preview = (rw * 45) / 100;          // 右栏（打印预览）约 45%，中间队列区约 55%
-          rightSplit.Panel1MinSize = (rw * 35) / 100;
-          rightSplit.Panel2MinSize = Math.Min(preview, (rw * 32) / 100);
+          int preview = (rw * 52) / 100;          // 右栏（打印预览）约 52%，中间队列区约 48%
+          rightSplit.Panel1MinSize = (rw * 32) / 100;
+          rightSplit.Panel2MinSize = Math.Min(preview, (rw * 36) / 100);
           rightSplit.SplitterDistance = Math.Max(rightSplit.Panel1MinSize,
             Math.Min(rw - preview, rw - rightSplit.Panel2MinSize - rightSplit.SplitterWidth));
         }
@@ -1759,9 +1791,9 @@ namespace XingYeJiLabel
       DataGridViewCheckBoxColumn cBold = new DataGridViewCheckBoxColumn();
       cBold.HeaderText = "粗"; cBold.Width = 34;
       diyGrid.Columns.Add(cBold);
-      DataGridViewButtonColumn cUp = new DataGridViewButtonColumn { Width = 30, FlatStyle = FlatStyle.Popup };
-      DataGridViewButtonColumn cDown = new DataGridViewButtonColumn { Width = 30, FlatStyle = FlatStyle.Popup };
-      DataGridViewButtonColumn cDel = new DataGridViewButtonColumn { Width = 30, FlatStyle = FlatStyle.Popup };
+      DataGridViewButtonColumn cUp = new DataGridViewButtonColumn { Width = 34, FlatStyle = FlatStyle.Popup };
+      DataGridViewButtonColumn cDown = new DataGridViewButtonColumn { Width = 34, FlatStyle = FlatStyle.Popup };
+      DataGridViewButtonColumn cDel = new DataGridViewButtonColumn { Width = 34, FlatStyle = FlatStyle.Popup };
       diyGrid.Columns.Add(cUp); diyGrid.Columns.Add(cDown); diyGrid.Columns.Add(cDel);
       cUp.Name = "up"; cUp.HeaderText = "↑"; cUp.Text = "↑"; cUp.UseColumnTextForButtonValue = true;
       cDown.Name = "down"; cDown.HeaderText = "↓"; cDown.Text = "↓"; cDown.UseColumnTextForButtonValue = true;
@@ -1785,10 +1817,11 @@ namespace XingYeJiLabel
       };
       diyGrid.CellClick += delegate(object s, DataGridViewCellEventArgs e)
       {
-        if (e.RowIndex < 0) return;
-        if (e.ColumnIndex == 6 && e.RowIndex > 0) SwapDiyRows(e.RowIndex, e.RowIndex - 1);
-        else if (e.ColumnIndex == 7 && e.RowIndex < diyGrid.Rows.Count - 1) SwapDiyRows(e.RowIndex, e.RowIndex + 1);
-        else if (e.ColumnIndex == 8) { diyGrid.Rows.RemoveAt(e.RowIndex); UpdateDiyGridHeight(); }
+        if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
+        string cn = diyGrid.Columns[e.ColumnIndex].Name;
+        if (cn == "up" && e.RowIndex > 0) { diyGrid.EndEdit(); SwapDiyRows(e.RowIndex, e.RowIndex - 1); }
+        else if (cn == "down" && e.RowIndex < diyGrid.Rows.Count - 1) { diyGrid.EndEdit(); SwapDiyRows(e.RowIndex, e.RowIndex + 1); }
+        else if (cn == "del") { diyGrid.EndEdit(); diyGrid.Rows.RemoveAt(e.RowIndex); UpdateDiyGridHeight(); }
       };
       // 值格类型化编辑：字段名决定值控件——日期双击选日期、保质期双击改数字＋单位、
       // 储存方式=下拉、到期日期自动重算（= 开封/生产日期 + 开封/普通保质期 − 1）
@@ -2582,7 +2615,7 @@ namespace XingYeJiLabel
       };
       sc.Panel1.Controls.Add(lst);
       sc.Panel2.Controls.Add(rightHost);
-      sc.Load += delegate
+      this.Load += delegate
       {
         sc.SplitterDistance = 240;
         sc.Panel1MinSize = 160;
@@ -2597,7 +2630,7 @@ namespace XingYeJiLabel
       };
       Button btnAll = new Button { Text = "全选", Width = 64, Height = 30, Margin = new Padding(0, 0, 6, 0) };
       Button btnNone = new Button { Text = "全不选", Width = 68, Height = 30, Margin = new Padding(0, 0, 6, 0) };
-      cmbTarget = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150, Margin = new Padding(0, 2, 6, 0) };
+      cmbTarget = new WheelCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150, Margin = new Padding(0, 2, 6, 0) };
       Button btnMove = new Button { Text = "移到分组", Width = 92, Height = 30, Margin = new Padding(0, 0, 6, 0) };
       btnAll.Click += delegate { SetAllCheck(true); };
       btnNone.Click += delegate { SetAllCheck(false); };

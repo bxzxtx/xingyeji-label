@@ -364,7 +364,7 @@ namespace XingYeJiLabel
       AddTypeChip("开封", 2);
       AddTypeChip("DIY", 3);
       UpdateTypeChipStyles();
-      search.TextChanged += delegate { RefreshPresetList(); };
+      search.TextChanged += delegate { if (!updating) RefreshPresetList(); };
 
       // 分组筛选：选项按预设库实际分组动态生成（BindGroupFilter）
       groupFilter = new WheelCombo();
@@ -420,11 +420,21 @@ namespace XingYeJiLabel
         MakeBtn("全部加入", 76, delegate { AddFilteredToQueue(); }),
         btnNewPreset, btnEditPreset, btnGroupMgr);
 
+      // 搜索标题行：左侧说明 + 右侧「清除筛选」一键清空 搜索词/类型/分组/字母 四项条件
+      Panel searchHead = new Panel();
+      searchHead.Dock = DockStyle.Top;
+      searchHead.Height = 30;
+      searchHead.Margin = new Padding(0);
       Label lblSearch = new Label();
       lblSearch.Text = "搜索 / 筛选（双击加入队列）";
-      lblSearch.Dock = DockStyle.Top;
-      lblSearch.Height = 20;
+      lblSearch.Dock = DockStyle.Fill;
+      lblSearch.TextAlign = ContentAlignment.MiddleLeft;
       lblSearch.ForeColor = Color.DimGray;
+      Button btnClearFilter = MakeBtn("清除筛选", 76, delegate { ClearPresetFilters(); });
+      btnClearFilter.Dock = DockStyle.Right;
+      btnClearFilter.Margin = new Padding(4, 1, 0, 1);
+      searchHead.Controls.Add(lblSearch);
+      searchHead.Controls.Add(btnClearFilter);
 
       Panel p1 = new Panel();
       p1.Dock = DockStyle.Fill;
@@ -436,7 +446,7 @@ namespace XingYeJiLabel
       p1.Controls.Add(groupFilter);   // 紧挨分类筛选（停靠为反向添加序，相邻添加即相邻显示）
       p1.Controls.Add(letterBar);
       p1.Controls.Add(search);
-      p1.Controls.Add(lblSearch);
+      p1.Controls.Add(searchHead);
       tabPreset.Controls.Add(p1);
 
       // ---- 清单库 ----
@@ -847,10 +857,22 @@ namespace XingYeJiLabel
       dgvDiy.Columns.Add(new DataGridViewTextBoxColumn { Name = "Mm", HeaderText = "字号mm", Width = 68 });
       dgvDiy.Columns.Add(new DataGridViewCheckBoxColumn { Name = "Bold", HeaderText = "粗", Width = 38 });
       dgvDiy.Columns.Add(new DataGridViewTextBoxColumn { Name = "Id", HeaderText = "id", Visible = false });
+      // 行尾 ↑↓ 按钮：每条 DIY 条目可直接调整顺序（此前只能靠底部「上移/下移」先选中再点）
+      DataGridViewButtonColumn cDiyUp = new DataGridViewButtonColumn { Name = "DiyUp", HeaderText = "↑", Text = "↑", UseColumnTextForButtonValue = true, Width = 34, FlatStyle = FlatStyle.Popup };
+      DataGridViewButtonColumn cDiyDown = new DataGridViewButtonColumn { Name = "DiyDown", HeaderText = "↓", Text = "↓", UseColumnTextForButtonValue = true, Width = 34, FlatStyle = FlatStyle.Popup };
+      dgvDiy.Columns.Add(cDiyUp);
+      dgvDiy.Columns.Add(cDiyDown);
       dgvDiy.CellValueChanged += delegate(object sender, DataGridViewCellEventArgs e)
       {
         if (updating) return;
         CollectDiy(); RefreshPreview(); Save();
+      };
+      dgvDiy.CellClick += delegate(object sender, DataGridViewCellEventArgs e)
+      {
+        if (e.RowIndex < 0 || e.ColumnIndex < 0 || updating) return;
+        string cn = dgvDiy.Columns[e.ColumnIndex].Name;
+        if (cn == "DiyUp" && e.RowIndex > 0) MoveDiyAt(e.RowIndex, -1);
+        else if (cn == "DiyDown" && e.RowIndex < dgvDiy.Rows.Count - 1) MoveDiyAt(e.RowIndex, 1);
       };
       TableLayoutPanel diyBar = MakeBtnBar(DockStyle.Bottom, 64, 3,
         MakeBtn("+ 行", 48, delegate { AddDiyRow(false); }),
@@ -876,15 +898,20 @@ namespace XingYeJiLabel
       qtyPanel.ColumnCount = 5;
       qtyPanel.RowCount = 1;
       qtyPanel.Margin = Padding.Empty;
-      qtyPanel.Padding = new Padding(0, 6, 0, 0);
+      qtyPanel.Padding = Padding.Empty;
       qtyPanel.ColumnStyles.Clear();
       qtyPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 40F));
       qtyPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 62F));
       for (int qc = 2; qc < 5; qc++) qtyPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / 3));
       qtyPanel.RowStyles.Clear();
       qtyPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-      Label qtyLbl = new Label { Text = "份数", AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(0, 8, 0, 0) };
+      // 文字垂直居中：此前 Padding(0,8,0,0) 把「份数」压低 8px，与输入框/按钮不齐
+      Label qtyLbl = new Label { Text = "份数", AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(2, 2, 0, 2) };
+      // NumericUpDown 默认 AutoSize=true，Dock=Fill 时高度被锁在首选高度（比按钮矮一截）；
+      // 关掉 AutoSize 后与三按钮同高、上下边缘完全对齐
+      numQty.AutoSize = false;
       numQty.Dock = DockStyle.Fill;
+      numQty.Margin = new Padding(2, 2, 2, 2);
       qtyPanel.Controls.Add(qtyLbl, 0, 0);
       qtyPanel.Controls.Add(numQty, 1, 0);
       Button btnAddQ = MakeBtn("+ 加入队列", 92, delegate { AddCurrentToQueue(); });
@@ -898,14 +925,15 @@ namespace XingYeJiLabel
       foreach (Control qc2 in qtyPanel.Controls)
       {
         Button qb = qc2 as Button;
-        if (qb != null) { qb.Dock = DockStyle.Fill; qb.Margin = new Padding(2, 0, 2, 0); }
+        if (qb != null) { qb.Dock = DockStyle.Fill; qb.Margin = new Padding(2, 2, 2, 2); }
       }
 
-      // 固定底部操作条，避免被内容挤没
+      // 固定底部操作条：38px 单行紧凑布局（原 48px + 双重 Padding 造成顶部一大段空白，
+      // 挤压编辑区可用高度；现在标签/输入框/三按钮同一水平线、同高对齐）
       Panel bottomBar = new Panel();
       bottomBar.Dock = DockStyle.Bottom;
-      bottomBar.Height = 48;
-      bottomBar.Padding = new Padding(0, 4, 0, 0);
+      bottomBar.Height = 38;
+      bottomBar.Padding = Padding.Empty;
       bottomBar.Controls.Add(qtyPanel);
 
       // 内容区（可滚动）
@@ -956,21 +984,21 @@ namespace XingYeJiLabel
       return page;
     }
 
+    // 开封标签的品名/填写人/储存方式：此前是只读镜像（ReadOnly=true），导致开封标签
+    // 「只能改日期、不能改品名储存方式」。改为可编辑输入框，通过 editFields 与主字段双向同步。
     private Control MakeTitleMirror()
     {
       TextBox t = new TextBox();
       t.Dock = DockStyle.Fill;
-      t.ReadOnly = true;
-      t.BackColor = SystemColors.Control;
-      t.TabStop = false;
+      t.Margin = new Padding(2);
       t.Name = "txtTitleMirror";
       return t;
     }
 
     private Control MakeStorageByMirror()
     {
-      TextBox a = new TextBox { Dock = DockStyle.Fill, ReadOnly = true, BackColor = SystemColors.Control, TabStop = false, Name = "txtStorageMirror" };
-      TextBox b = new TextBox { Dock = DockStyle.Fill, ReadOnly = true, BackColor = SystemColors.Control, TabStop = false, Name = "txtByMirror" };
+      TextBox a = new TextBox { Dock = DockStyle.Fill, Margin = new Padding(2), Name = "txtStorageMirror" };
+      TextBox b = new TextBox { Dock = DockStyle.Fill, Margin = new Padding(2), Name = "txtByMirror" };
       // 展示顺序与标签版面一致：填写人在前、储存方式在后
       return Pair(b, a);
     }

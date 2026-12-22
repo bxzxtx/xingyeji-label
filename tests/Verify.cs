@@ -841,6 +841,19 @@ internal static class Verify
       mainCs.IndexOf("private static CheckBox Cb(string text) { return new CheckBox { Text = text, AutoSize = true") < 0 &&
       mainCs.IndexOf("TableLayoutPanel actions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1") >= 0 &&
       mainCs.IndexOf("FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false") < 0, "layout page right corner");
+    Check("清除筛选/份数行对齐/开封可编辑/右栏加宽/条目行内排序（源码级）",
+      logicCs.IndexOf("private void ClearPresetFilters()") >= 0 &&
+      mainCs.IndexOf("MakeBtn(\"清除筛选\", 76, delegate { ClearPresetFilters(); })") >= 0 &&
+      mainCs.IndexOf("numQty.AutoSize = false;") >= 0 &&
+      mainCs.IndexOf("bottomBar.Height = 38;") >= 0 &&
+      mainCs.IndexOf("TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(2, 2, 0, 2)") >= 0 &&
+      mainCs.IndexOf("t.ReadOnly = true;") < 0 &&
+      logicCs.IndexOf("\"txtTitleMirror\", \"txtStorageMirror\", \"txtByMirror\"") >= 0 &&
+      logicCs.IndexOf("private bool mirrorSyncing;") >= 0 &&
+      logicCs.IndexOf("int preview = (rw * 52) / 100;") >= 0 &&
+      mainCs.IndexOf("dgvDiy.Columns.Add(cDiyUp);") >= 0 &&
+      logicCs.IndexOf("private void MoveDiyAt(int i, int delta)") >= 0 &&
+      logicCs.IndexOf("cUp.Name = \"up\"; cUp.HeaderText = \"↑\"") >= 0, "interaction & layout polish");
     Check("排版默认值与网页版截图一致：正文3.0 / 粗细500 / 横线分隔符",
       Math.Abs(new LayoutSettings().rowMm - 3.0) < 0.01 &&
       new LayoutSettings().rowWeight == 500 && new LayoutSettings().dateSep == "-" &&
