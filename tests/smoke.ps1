@@ -13,6 +13,7 @@ if ($LASTEXITCODE -ne 0) { throw 'smoke 编译失败' }
 & "$here\smoke.exe"
 
 $uiFiles = $engineFiles + @(
+  (Join-Path $root 'Theme.cs'),
   (Join-Path $root 'MainForm.cs'),
   (Join-Path $root 'MainForm.Logic.cs'),
   (Join-Path $root 'WheelNumeric.cs'),

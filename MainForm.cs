@@ -63,7 +63,7 @@ namespace XingYeJiLabel
     private CheckBox cbShowModel, cbShowSpec, cbShowNote, cbShowPrice, cbShowDate, cbFreeBorder;
     private TextBox txtDiyTitle;
     private CheckBox chkDiyTitleShow;   // DIY 标题打印开关（标题仍用于列表识别）
-    private DataGridView dgvDiy;
+    private DiyCards diyCards;
 
     // 排版页
     private ComboBox cmbPaper;
@@ -243,7 +243,7 @@ namespace XingYeJiLabel
         f.MaximizeBox = false; f.MinimizeBox = false;
         f.ShowInTaskbar = false;
         f.StartPosition = FormStartPosition.CenterParent;
-        f.ClientSize = new Size(540, 430);
+        f.ClientSize = new Size(620, 560);
 
         Label lbTitle = new Label();
         lbTitle.Text = "星野集标签打印";
@@ -280,10 +280,13 @@ namespace XingYeJiLabel
         txtHelp.BackColor = Color.White;
         txtHelp.ScrollBars = ScrollBars.Vertical;
         txtHelp.Location = new Point(28, 190);
-        txtHelp.Size = new Size(484, 186);
+        txtHelp.Size = new Size(564, 310);
         txtHelp.Text =
           "预览与打印共用同一套 GDI 排版引擎，文字以 Windows GDI/TrueType 轮廓交给打印驱动，观感与 WPS 一致。\n\n" +
-          "纸张：40 × 30 mm；请在驱动里准备同名纸张，边距 0、缩放 100%。\n\n" +
+          "【排版】「排版」页可调纸张/标签尺寸、边距、间距、字体、字号、粗细、日期分隔符，改动立即保存并刷新预览。换纸后在驱动里建同名纸张，边距 0、缩放 100%；正式打印前可点「打印校准页」核对对齐。\n\n" +
+          "【标签】分「预设标签」与「自由填写」；自由填写可切「经典字段」或「DIY 自定义行」。DIY 每张卡片即一条内容：点「＋日期」在光标处插入 {today} / {today+N}，打印时自动解析为实际日期；行条目点「＋行尾」可加右对齐文字；全空条目不打印。\n\n" +
+          "【顺序】新增/编辑预设弹窗里用 ↑↓ 调字段行顺序，或「编辑 → 字段顺序」分别设置生产/开封打印顺序，编辑区与打印输出同步。\n\n" +
+          "【打印】先「+ 加入队列」并设置份数，再点「打印全部 (Ctrl+P)」或「选择打印机打印...」；「预览 203dpi 点阵」可查看热敏机实际点阵效果。\n\n" +
           "数据只保存在本机：\n" + DataStore.DataPath;
         f.Controls.Add(txtHelp);
 
@@ -291,7 +294,7 @@ namespace XingYeJiLabel
         btnOk.Text = "知道了";
         btnOk.DialogResult = DialogResult.OK;
         btnOk.Size = new Size(96, 30);
-        btnOk.Location = new Point(416, 388);
+        btnOk.Location = new Point(508, 516);
         f.Controls.Add(btnOk);
         f.AcceptButton = btnOk;
         Theme.Apply(f);
@@ -665,13 +668,14 @@ namespace XingYeJiLabel
 
       Panel actions = new Panel();
       actions.Dock = DockStyle.Bottom;
-      actions.Height = 110;
+      actions.Height = 130;
       actions.Padding = new Padding(0, 6, 0, 0);
 
       btnPrintAll = new Button();
       btnPrintAll.Text = "打印全部";
       btnPrintAll.Dock = DockStyle.Top;
       btnPrintAll.Height = 42;
+      btnPrintAll.Margin = new Padding(0, 0, 0, 4);   // 与选择打印机之间留出间隙（此前完全贴死）
       btnPrintAll.Font = new Font(Font, FontStyle.Bold);
       btnPrintAll.Click += delegate { PrintAll(); };
 
@@ -679,9 +683,11 @@ namespace XingYeJiLabel
       btnSel.Text = "选择打印机打印...";
       btnSel.Dock = DockStyle.Top;
       btnSel.Height = 30;
+      btnSel.Margin = new Padding(0, 0, 0, 4);
       btnSel.Click += delegate { PrintWithDialog(); };
 
-      TableLayoutPanel more = MakeBtnBar(DockStyle.Top, 32, 2,
+      // 32px 在 Win7 默认字体下文字被截断（用户实测），提到 40
+      TableLayoutPanel more = MakeBtnBar(DockStyle.Top, 40, 2,
         MakeBtn("清空队列", 78, delegate
         {
           if (d.queue.Count == 0) return;
@@ -857,8 +863,12 @@ namespace XingYeJiLabel
       txtOpenShelf.TextChanged += delegate { RecalcOpenExpiry(); };
 
       // ---- 自由填写 ----
-      panelFree = new Panel();
+      panelFree = new BufferedPanel();
       panelFree.Dock = DockStyle.Top;
+      // Dock=Top + AutoSize 在普通 Panel 容器里 = 宽度撑满父容器、高度自适应子行——
+      // 但在 TableLayoutPanel 里 TLP 会把 AutoSize 子控件按首选尺寸排（不铺满单元格），
+      // 放大窗口后编辑区列宽卡死不动、右侧留大片空白（用户实测截图）。
+      // 因此 panelFree 必须是 content 的直接子控件（见下方 Controls.Add 顺序），不能放进 TLP。
       panelFree.AutoSize = true;
       panelFree.AutoSizeMode = AutoSizeMode.GrowAndShrink;
       panelFree.Padding = new Padding(0, 2, 0, 6);
@@ -876,7 +886,7 @@ namespace XingYeJiLabel
       fmode.Controls.Add(rbClassic);
       fmode.Controls.Add(rbDiy);
 
-      panelClassic = new Panel();
+      panelClassic = new BufferedPanel();
       panelClassic.Dock = DockStyle.Top;
       panelClassic.AutoSize = true;
       txtName = Tb(); txtModel = Tb(); txtSpec = Tb(); txtPrice = Tb(); txtDate = Tb(); txtNote = Tb();
@@ -893,7 +903,7 @@ namespace XingYeJiLabel
       CompactFormLabels(t2, 90);
       panelClassic.Controls.Add(t2);
 
-      panelDiy = new Panel();
+      panelDiy = new BufferedPanel();
       panelDiy.Dock = DockStyle.Top;
       panelDiy.Height = 260;
       // DIY 标题行：标题仍用于预设列表识别，「印」= 打印时是否显示标题（默认开 = 旧行为）
@@ -905,74 +915,25 @@ namespace XingYeJiLabel
       diyTitleRow.Controls.Add(diyTitleLbl);
       diyTitleRow.Controls.Add(txtDiyTitle);
       diyTitleRow.Controls.Add(chkDiyTitleShow);
-      dgvDiy = Grid();
-      dgvDiy.Dock = DockStyle.Fill;
-      dgvDiy.SelectionMode = DataGridViewSelectionMode.CellSelect;
-      // 类型下拉显示中文、存储仍用 row/para（数据格式与引擎不变）；
-      // FlatStyle 必须 Popup：Flat 在启用视觉样式时单元格与下拉列表会渲染成黑块（用户实测截图复现）
-      DataTable kindTbl = new DataTable();
-      kindTbl.Columns.Add("cn", typeof(string));
-      kindTbl.Columns.Add("val", typeof(string));
-      kindTbl.Rows.Add("行", "row");
-      kindTbl.Rows.Add("段落", "para");
-      dgvDiy.Columns.Add(new DataGridViewComboBoxColumn { Name = "Kind", HeaderText = "类型", Width = 62, DataSource = kindTbl, DisplayMember = "cn", ValueMember = "val", FlatStyle = FlatStyle.Popup });
-      // 类型下拉弹出列表自绘：DataGridViewComboBox 的 Popup/Flat 弹出列表在 Win7 上
-      // 未悬停项会被渲染成黑块（用户实测：鼠标一移出就全黑、「行」字不可见）。接管编辑控件
-      // 的 DrawItem：常规项白底深字、悬停/选中项 Highlight 蓝底白字，主题内自绘可控。
-      dgvDiy.EditingControlShowing += delegate(object sender, DataGridViewEditingControlShowingEventArgs e)
-      {
-        ComboBox cb = e.Control as ComboBox;
-        if (cb == null) return;
-        cb.DrawMode = DrawMode.OwnerDrawFixed;
-        cb.DrawItem -= DrawKindComboItem;   // 每次进入编辑都会触发本事件，防重复挂接
-        cb.DrawItem += DrawKindComboItem;
-      };
-      dgvDiy.Columns.Add(new DataGridViewTextBoxColumn { Name = "Label", HeaderText = "字段名", Width = 72 });
-      dgvDiy.Columns.Add(new DataGridViewTextBoxColumn { Name = "Value", HeaderText = "内容（可含 {today} 日期代号）", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
-      dgvDiy.Columns.Add(new DataGridViewTextBoxColumn { Name = "Right", HeaderText = "行尾", Width = 44 });
-      dgvDiy.Columns.Add(new DiySpinnerColumn { Name = "Mm", HeaderText = "字号", Width = 46 });
-      dgvDiy.Columns.Add(new DataGridViewComboBoxColumn { Name = "Align", HeaderText = "对齐", Width = 50, DataSource = AlignTable(), DisplayMember = "cn", ValueMember = "val", FlatStyle = FlatStyle.Popup });
-      dgvDiy.Columns.Add(new DataGridViewCheckBoxColumn { Name = "Bold", HeaderText = "粗", Width = 26 });
-      dgvDiy.Columns.Add(new DataGridViewCheckBoxColumn { Name = "Show", HeaderText = "印", Width = 26 });
-      dgvDiy.Columns.Add(new DataGridViewTextBoxColumn { Name = "Id", HeaderText = "id", Visible = false });
-      // 「＋」按钮列：往该条目内容末尾插入日期代号（{today}/{today+N}），打印时解析成实际日期
-      DataGridViewButtonColumn cDiyPlus = new DataGridViewButtonColumn { Name = "DiyPlus", HeaderText = "＋", Text = "＋", UseColumnTextForButtonValue = true, Width = 26, FlatStyle = FlatStyle.Popup };
-      // 行尾 ↑↓ 按钮：每条 DIY 条目可直接调整顺序（此前只能靠底部「上移/下移」先选中再点）
-      DataGridViewButtonColumn cDiyUp = new DataGridViewButtonColumn { Name = "DiyUp", HeaderText = "↑", Text = "↑", UseColumnTextForButtonValue = true, Width = 24, FlatStyle = FlatStyle.Popup };
-      DataGridViewButtonColumn cDiyDown = new DataGridViewButtonColumn { Name = "DiyDown", HeaderText = "↓", Text = "↓", UseColumnTextForButtonValue = true, Width = 24, FlatStyle = FlatStyle.Popup };
-      dgvDiy.Columns.Add(cDiyPlus);
-      dgvDiy.Columns.Add(cDiyUp);
-      dgvDiy.Columns.Add(cDiyDown);
-      dgvDiy.CellValueChanged += delegate(object sender, DataGridViewCellEventArgs e)
-      {
-        if (updating) return;
-        CollectDiy(); RefreshPreview(); Save();
-      };
-      dgvDiy.CellClick += delegate(object sender, DataGridViewCellEventArgs e)
-      {
-        if (e.RowIndex < 0 || e.ColumnIndex < 0 || updating) return;
-        string cn = dgvDiy.Columns[e.ColumnIndex].Name;
-        if (cn == "DiyUp" && e.RowIndex > 0) MoveDiyAt(e.RowIndex, -1);
-        else if (cn == "DiyDown" && e.RowIndex < dgvDiy.Rows.Count - 1) MoveDiyAt(e.RowIndex, 1);
-        else if (cn == "DiyPlus") InsertDiyTokenMenu(dgvDiy, e.RowIndex);
-      };
-      // 添加条目改为按类型选：行（键值对）/ 段落 / 日期·今天 / 日期·N天后
-      //（日期条目值存 {today}/{today+N} 代号，打印时解析为实际日期）
+      // DIY 条目编辑器（自由流卡片，替代表格）：每条目一张卡片，像写网页一样自由输入——
+      // {today} 日期代号在文本光标处插入并高亮显示；行条目的行尾区默认隐藏、点「＋行尾」出现
+      diyCards = new DiyCards();
+      diyCards.Dock = DockStyle.Fill;
+      diyCards.Changed += delegate { if (!updating) { RefreshPreview(); Save(); } };
       ContextMenuStrip diyAddMenu = new ContextMenuStrip();
-      diyAddMenu.Items.Add("行（字段名：值）", null, delegate { AddDiyRow(false); });
-      diyAddMenu.Items.Add("段落（整行文字）", null, delegate { AddDiyRow(true); });
-      diyAddMenu.Items.Add(new ToolStripSeparator());
-      diyAddMenu.Items.Add("日期 · 今天", null, delegate { AddDiyTokenRow("今天：", "{today}"); });
-      diyAddMenu.Items.Add("日期 · 7天后", null, delegate { AddDiyTokenRow("到期：", "{today+7}"); });
+      diyAddMenu.Items.Add("行", null, delegate { AddDiyRow(false); });
+      diyAddMenu.Items.Add("段落", null, delegate { AddDiyRow(true); });
       Button btnAddDiy = MakeBtn("＋ 添加 ▾", 66, null);
+      btnAddDiy.Height = 26;
       btnAddDiy.Click += delegate { diyAddMenu.Show(btnAddDiy, new Point(0, btnAddDiy.Height + 2)); };
-      TableLayoutPanel diyBar = MakeBtnBar(DockStyle.Bottom, 64, 3,
-        btnAddDiy,
-        MakeBtn("上移", 44, delegate { MoveDiy(-1); }),
-        MakeBtn("下移", 44, delegate { MoveDiy(1); }),
-        MakeBtn("删除", 44, delegate { DeleteDiy(); }),
-        MakeBtn("示例", 44, delegate { FillDiySample(); }));
-      panelDiy.Controls.Add(dgvDiy);
+      Button btnDiySample = MakeBtn("示例", 44, delegate { FillDiySample(); });
+      btnDiySample.Height = 26;
+      // 紧凑单行按钮栏：此前 TableLayoutPanel 两列均分铺满，每个按钮占半栏宽 × 64px 高，
+      // 在寸土寸金的编辑区太奢侈——改为左对齐小按钮一行
+      FlowLayoutPanel diyBar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 30, WrapContents = false, Margin = Padding.Empty, Padding = new Padding(2, 1, 2, 1) };
+      diyBar.Controls.Add(btnAddDiy);
+      diyBar.Controls.Add(btnDiySample);
+      panelDiy.Controls.Add(diyCards);
       panelDiy.Controls.Add(diyBar);
       panelDiy.Controls.Add(diyTitleRow);
 
@@ -1015,8 +976,8 @@ namespace XingYeJiLabel
       bottomBar.Padding = Padding.Empty;
       bottomBar.Controls.Add(qtyPanel);
 
-      // 内容区（可滚动）
-      Panel content = new Panel();
+      // 内容区（可滚动，双缓冲减少模式切换时的背景擦除闪烁）
+      Panel content = new BufferedPanel();
       content.Dock = DockStyle.Fill;
       content.AutoScroll = true;
       content.Padding = new Padding(0);
@@ -1033,30 +994,39 @@ namespace XingYeJiLabel
       stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
       stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-      modes.Dock = DockStyle.Fill;
+      // modes 保持 Dock=Top + 固定高：TLP AutoSize 行对 Dock=Fill 的 FlowLayoutPanel 拿不到行高（TLP 会塌成 0）
       modes.Margin = new Padding(0);
-      panelPreset.Dock = DockStyle.Fill;
-      panelPreset.Margin = new Padding(0);
-      panelFree.Dock = DockStyle.Fill;
-      panelFree.Margin = new Padding(0);
 
+      // panelPreset / panelFree 都不进 TLP（TLP 会把 AutoSize 子控件按首选尺寸排、宽度不铺满）：
+      // 直接 Dock=Top 挂在 content 上，宽度跟随 content、高度自适应内容。
+      // 停靠按索引从高到低处理：stack(2) 模式行最先停靠在顶部，panelFree(1)/panelPreset(0) 依次排其下
+      //（两个面板互斥显隐，同一时刻只有一个占据模式行下方）。
       stack.Controls.Add(modes, 0, 0);
-      stack.Controls.Add(panelPreset, 0, 1);
-      stack.Controls.Add(panelFree, 0, 2);
-
+      content.Controls.Add(panelPreset);
+      content.Controls.Add(panelFree);
       content.Controls.Add(stack);
+      bool fixingWidth = false;
       EventHandler fixWidth = delegate
       {
-        int w = content.ClientSize.Width;
-        if (content.VerticalScroll.Visible) w -= SystemInformation.VerticalScrollBarWidth;
-        // 宽度未变时不重复赋值：content.Layout → stack.Width → 再次 Layout 会形成布局回环，
-        // 是切换模式时经典字段多次重绘叠影的诱因之一
-        if (w > 40 && stack.Width != w)
+        // 防重入：content.Layout → 改 panelDiy.Height → 再次 content.Layout 会形成回环，
+        // 切经典/DIY 时高度来回跳变（用户感知为抖动）
+        if (fixingWidth) return;
+        fixingWidth = true;
+        try
         {
-          stack.SuspendLayout();
-          stack.Width = w;
-          stack.ResumeLayout(false);
+          int w = content.ClientSize.Width;
+          if (content.VerticalScroll.Visible) w -= SystemInformation.VerticalScrollBarWidth;
+          // 宽度未变时不重复赋值：content.Layout → stack.Width → 再次 Layout 会形成布局回环，
+          // 是切换模式时经典字段多次重绘叠影的诱因之一
+          if (w > 40 && stack.Width != w)
+          {
+            stack.SuspendLayout();
+            stack.Width = w;
+            stack.ResumeLayout(false);
+          }
+          ApplyDiyHeight(content);
         }
+        finally { fixingWidth = false; }
       };
       content.Resize += fixWidth;
       content.Layout += delegate(object sender, LayoutEventArgs e) { fixWidth(sender, e); };
@@ -1098,11 +1068,10 @@ namespace XingYeJiLabel
     private void FillDiySample()
     {
       d.draft.diyRows.Clear();
-      d.draft.diyRows.Add(new DiyRow { label = "品名", value = "法棍半成品" });
-      d.draft.diyRows.Add(new DiyRow { label = "生产日期", value = DateUtil.Today() });
-      d.draft.diyRows.Add(new DiyRow { label = "保质期", value = "7 天" });
-      d.draft.diyRows.Add(new DiyRow { label = "储存方式", value = "冷冻", bold = true });
-      d.draft.diyRows.Add(new DiyRow { kind = "para", label = "储存说明", value = "开封后请尽快食用，未用完请密封冷藏，避免串味。" });
+      d.draft.diyRows.Add(new DiyRow { text = "品名：法棍半成品" });
+      d.draft.diyRows.Add(new DiyRow { text = "生产日期：{today}" });
+      d.draft.diyRows.Add(new DiyRow { text = "保质期：7 天", rightOn = true, right = "冷冻" });
+      d.draft.diyRows.Add(new DiyRow { kind = "para", text = "开封后请尽快食用，未用完请密封冷藏，避免串味。" });
       RefreshDiyGrid(); RefreshPreview(); Save();
     }
 
@@ -1307,19 +1276,6 @@ namespace XingYeJiLabel
 
     private static TextBox Tb() { return new TextBox { Dock = DockStyle.Fill, Margin = new Padding(2) }; }
 
-    // DIY「类型」下拉弹出项自绘（配合 EditingControlShowing 挂接）：
-    // 常规项白底深字（Popup 弹出列表默认把未悬停项画成黑块），悬停/选中项系统 Highlight 蓝底白字
-    private static void DrawKindComboItem(object s, DrawItemEventArgs e)
-    {
-      ComboBox cb = (ComboBox)s;
-      if (e.Index < 0) return;
-      bool sel = (e.State & DrawItemState.Selected) != DrawItemState.None;
-      using (SolidBrush bg = new SolidBrush(sel ? SystemColors.Highlight : Color.White))
-        e.Graphics.FillRectangle(bg, e.Bounds);
-      string text = cb.GetItemText(cb.Items[e.Index]);
-      using (SolidBrush fg = new SolidBrush(sel ? Color.White : Theme.Text))
-        e.Graphics.DrawString(text, e.Font, fg, e.Bounds.X + 2, e.Bounds.Y + 1);
-    }
     // AutoSize + Dock=Fill 会互相打架：AutoSize 按文字理想宽度算、Dock 又拉伸，
     // 窄列里 CheckBox 文字被裁（截图「显示标签边框」→「显示标」）。
     // 去掉 AutoSize，纯 Fill + 左对齐，文字随列宽完整显示。
@@ -1548,6 +1504,26 @@ namespace XingYeJiLabel
       p.Controls.Add(a, 0, 0);
       p.Controls.Add(b, 1, 0);
       return p;
+    }
+
+    // DIY 编辑区高度自适应：吃掉内容区纵向空白（＋添加/示例按钮随 Dock=Bottom 贴下缘）。
+    // 切到 DIY 前先同步一次高度，避免先以 260 上屏再跳到 target 的可见抖动。
+    private void ApplyDiyHeight(Panel content)
+    {
+      if (panelDiy == null || content == null) return;
+      int target = content.ClientSize.Height - 100;   // 减去一级模式行 + 二级版式行 + 边距
+      if (target < 260) target = 260;
+      if (target > 480) target = 480;
+      if (panelDiy.Height != target) panelDiy.Height = target;
+    }
+  }
+
+  // 双缓冲容器：切模式/调行序时整块合成重绘，消除 WinForms Panel 默认逐子控件擦白
+  internal class BufferedPanel : Panel
+  {
+    public BufferedPanel()
+    {
+      SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
     }
   }
 }

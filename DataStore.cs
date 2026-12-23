@@ -135,6 +135,9 @@ namespace XingYeJiLabel
           r.label = Json.Str(Json.Get(it, "label"));
           r.value = Json.Str(Json.Get(it, "value"));
           r.right = Json.Str(Json.Get(it, "right"));
+          r.text = Json.Str(Json.Get(it, "text"));                       // 自由文本（新格式）
+          r.rightOn = Json.Bool(Json.Get(it, "rightOn"), r.right.Trim().Length > 0);
+          r.MigrateLegacy();   // 旧数据只有 label/value → 合并为一段 text（打印效果不变）
           r.mm = Json.Num(Json.Get(it, "mm"), 0);
           r.bold = Json.Bool(Json.Get(it, "bold"), false);
           r.show = Json.Bool(Json.Get(it, "show"), true);               // 旧数据无此键 = 打印（旧行为）
@@ -243,6 +246,9 @@ namespace XingYeJiLabel
           dr.label = Json.Str(Json.Get(r, "label"));
           dr.value = Json.Str(Json.Get(r, "value"));
           dr.right = Json.Str(Json.Get(r, "right"));
+          dr.text = Json.Str(Json.Get(r, "text"));                       // 自由文本（新格式）
+          dr.rightOn = Json.Bool(Json.Get(r, "rightOn"), dr.right.Trim().Length > 0);
+          dr.MigrateLegacy();   // 旧数据只有 label/value → 合并为一段 text（打印效果不变）
           dr.mm = Json.Num(Json.Get(r, "mm"), 0);
           dr.bold = Json.Bool(Json.Get(r, "bold"), false);
           dr.show = Json.Bool(Json.Get(r, "show"), true);

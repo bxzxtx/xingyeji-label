@@ -5,7 +5,7 @@ import subprocess, os, glob
 HERE = r'E:\dayin\winforms-app'
 csc = r'C:\Windows\Microsoft.NET\Framework\v3.5\csc.exe'
 files = ['AssemblyInfo.cs', 'Json.cs', 'Model.cs', 'Pinyin.cs', 'DataStore.cs',
-         'Engine.cs', 'PrintService.cs', 'MainForm.cs', 'MainForm.Logic.cs',
+         'Engine.cs', 'PrintService.cs', 'DiyCards.cs', 'MainForm.cs', 'MainForm.Logic.cs',
          'WheelNumeric.cs', 'WheelCombo.cs', 'UpdateCheck.cs', 'Theme.cs', 'Program.cs']
 files = [os.path.join(HERE, f) for f in files]
 refs = ['/r:System.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll']

@@ -33,8 +33,8 @@ internal static class Smoke
     f.name = "法棍半成品";
     f.date = DateUtil.Today();
     f.note = "冷冻保存，开封后尽快食用";
-    f.diyRows.Add(new DiyRow { label = "品名", value = "法棍半成品" });
-    f.diyRows.Add(new DiyRow { kind = "para", label = "说明", value = "开封后请尽快食用" });
+    f.diyRows.Add(new DiyRow { text = "品名：法棍半成品" });
+    f.diyRows.Add(new DiyRow { kind = "para", text = "开封后请尽快食用" });
     LabelJob freeJob = LabelBuilder.BuildFree(d.layout, f);
     Console.WriteLine("freeClassicElements=" + freeJob.elements.Count);
     f.freeLayout = "diy"; f.diyTitle = "星野记";

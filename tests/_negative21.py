@@ -8,10 +8,12 @@ logic = os.path.join(root, 'MainForm.Logic.cs')
 main  = os.path.join(root, 'MainForm.cs')
 store = os.path.join(root, 'DataStore.cs')
 eng = os.path.join(root, 'Engine.cs')
+diy = os.path.join(root, 'DiyCards.cs')
 logic_bak = logic + '.ncbak'
 main_bak  = main + '.ncbak'
 store_bak = store + '.ncbak'
 eng_bak = eng + '.ncbak'
+diy_bak = diy + '.ncbak'
 
 def run_verify():
     p = subprocess.run(['powershell', '-ExecutionPolicy', 'Bypass', '-File',
@@ -21,6 +23,7 @@ def run_verify():
 
 def restore():
     shutil.copy(logic_bak, logic)
+    shutil.copy(diy_bak, diy)
     shutil.copy(main_bak, main)
     shutil.copy(store_bak, store)
     shutil.copy(eng_bak, eng)
@@ -29,12 +32,12 @@ shutil.copy(logic, logic_bak)
 shutil.copy(main, main_bak)
 shutil.copy(store, store_bak)
 shutil.copy(eng, eng_bak)
+shutil.copy(diy, diy_bak)
 fails = []
 try:
     # 1) 对话框：去掉 EndEdit 与 kind 写入 → kind+commit 断言应变红
     s = open(logic, encoding='utf-8').read()
-    s = s.replace('diyGrid.EndEdit();', '// negative21: endedit removed')
-    s = s.replace('kind = kd == "para" ? "para" : "row"', 'kind = "row"')
+    s = s.replace('tmp.diyItems = diyCards.Export();', 'tmp.diyItems = new List<DiyRow>();   // negative21: export removed')
     open(logic, 'w', encoding='utf-8').write(s)
     out = run_verify()
     if 'VERIFY OK' in out:
@@ -83,7 +86,10 @@ try:
 
     # 5) 排序交换回退为 3 列 → diy swap 6 cols 断言应变红
     s = open(logic, encoding='utf-8').read()
-    s = s.replace('for (int c = 0; c < 6; c++)', 'for (int c = 0; c < 3; c++)')
+    s = open(diy, encoding='utf-8').read()
+    s = s.replace('IconBtn("↑", small, delegate { owner.MoveCard(this, -1); })',
+                  'IconBtn("▲", small, delegate { owner.MoveCard(this, -1); })')
+    open(diy, 'w', encoding='utf-8').write(s)
     open(logic, 'w', encoding='utf-8').write(s)
     out = run_verify()
     if 'VERIFY OK' in out:
@@ -94,7 +100,10 @@ try:
 
     # 6) 到期日期重算改为空操作 → diy typed value cells 断言应变红
     s = open(logic, encoding='utf-8').read()
-    s = s.replace('DateUtil.AddSpan(baseDate, n, u)', 'string.Empty')
+    s = open(diy, encoding='utf-8').read()
+    s = s.replace('tailPanel = new Panel { BackColor = Color.FromArgb(247, 247, 247), Visible = false };',
+                  'tailPanel = new Panel { BackColor = Color.FromArgb(247, 247, 247), Visible = true };')
+    open(diy, 'w', encoding='utf-8').write(s)
     open(logic, 'w', encoding='utf-8').write(s)
     out = run_verify()
     if 'VERIFY OK' in out:
@@ -160,8 +169,7 @@ try:
     restore()
     # 12) 网格绝对行改回 AutoSize + 高度同步摘掉 → 「编辑预设提速」断言应变红
     s = open(logic, encoding='utf-8').read()
-    s = s.replace('new RowStyle(SizeType.Absolute, 140)', 'new RowStyle(SizeType.AutoSize)')
-    s = s.replace('ed.RowStyles[2].Height = h + 8;', '// negative21: no absolute row sync')
+    s = s.replace('new RowStyle(SizeType.Absolute, 174)', 'new RowStyle(SizeType.AutoSize)')
     open(logic, 'w', encoding='utf-8').write(s)
     out = run_verify()
     if 'VERIFY OK' in out:
@@ -184,7 +192,6 @@ try:
     s = s.replace('int colW = FormLabel.CompactWidth(labels, 150);',
                   '// negative21: fixed label column')
     s = s.replace('MinimumSize = new Size(700, 300);', 'MinimumSize = new Size(700, 560);')
-    s = s.replace('cKind.HeaderText = "类型"; cKind.Width = 66;', 'cKind.HeaderText = "类型"; cKind.Width = 52;')
     open(logic, 'w', encoding='utf-8').write(s)
     out = run_verify()
     if 'VERIFY OK' in out:
@@ -376,7 +383,10 @@ try:
     l = l.replace('int preview = (rw * 52) / 100;', 'int preview = (rw * 45) / 100;')
     open(logic, 'w', encoding='utf-8').write(l)
     s = open(main, encoding='utf-8').read()
-    s = s.replace('dgvDiy.Columns.Add(cDiyUp);', '// negative27: no up button')
+    s = open(diy, encoding='utf-8').read()
+    s = s.replace('IconBtn("↓", small, delegate { owner.MoveCard(this, 1); })',
+                  'IconBtn("▼", small, delegate { owner.MoveCard(this, 1); })')
+    open(diy, 'w', encoding='utf-8').write(s)
     open(main, 'w', encoding='utf-8').write(s)
     out = run_verify()
     if 'VERIFY OK' in out:
@@ -477,8 +487,8 @@ try:
     restore()
     # 33) 新增二级菜单/类型专属界面/字段顺序放大摘掉 → 断言应变红
     l = open(logic, encoding='utf-8').read()
-    l = l.replace('PresetEditForm.AskNew(this, t, AllGroups(), out ordProd, out ordOpen)',
-                  'PresetEditForm.Ask(this, null, AllGroups(), out ordProd, out ordOpen)')
+    l = l.replace('PresetEditForm.AskNew(this, t, AllGroups(), d, out ordProd, out ordOpen)',
+                  'PresetEditForm.Ask(this, null, AllGroups(), d, out ordProd, out ordOpen)')
     l = l.replace('if (fixedType != null) { typeRowLbl.Visible = false; type.Visible = false; }',
                   '// negative33: type row visible')
     l = l.replace('menu.Show(btnNewPreset, new Point(0, btnNewPreset.Height + 2));',
@@ -501,20 +511,16 @@ try:
     open(main, 'w', encoding='utf-8').write(s)
     l = open(logic, encoding='utf-8').read()
     l = l.replace('menu.Location = new Point(scr.X, Math.Max(0, scr.Y - menu.Height - 2));', '// negative34: menu stays below')
-    l = l.replace('else if (fixedType == "open") { w = 560; h = 660; }', 'else if (fixedType == "open") { w = 720; h = 660; }')
-    l = l.replace('else if (fixedType == "prod") { w = 520; h = 580; }', 'else if (fixedType == "prod") { w = 660; h = 580; }')
+    l = l.replace('else if (fixedType == "open") { w = 750; h = 660; }', 'else if (fixedType == "open") { w = 760; h = 660; }')
+    l = l.replace('else if (fixedType == "prod") { w = 710; h = 580; }', 'else if (fixedType == "prod") { w = 720; h = 580; }')
     l = l.replace('else if (p != null) w = p.t == "open" ? 560 : (p.t == "diy" ? 700 : 520);', '// negative34: edit width not synced')
-    l = l.replace('if (w < 700) MinimumSize = new Size(520, 300);', '// negative34: min width clamp restored')
-    l = l.replace('ClientSize = new Size(diy ? 700 : (open ? 560 : 520), ClientSize.Height);', '// negative34: no width follow')
+    l = l.replace('ClientSize = new Size(diy ? 890 : (open ? 750 : 710), ClientSize.Height);', '// negative34: no width follow')
     l = l.replace('if (panelProdFields.Visible == wantProd && panelOpenFields.Visible == open) return;', '// negative34: no early exit')
     l = l.replace('Control host = panelProdFields.Parent;', 'Control host = null;')
     l = l.replace('this.Shown += delegate { FitDialogHeight(); };', '// negative34: no shown refit')
     l = l.replace('if (Visible && Owner != null)', 'if (false && Visible && Owner != null)')
     open(logic, 'w', encoding='utf-8').write(l)
     s = open(main, encoding='utf-8').read()
-    s = s.replace('cb.DrawItem += DrawKindComboItem;', '// negative34: no combo owner draw')
-    s = s.replace('cb.DrawItem -= DrawKindComboItem;', '// negative34: no combo owner draw')
-    s = s.replace('private static void DrawKindComboItem(object s, DrawItemEventArgs e)', 'private static void DrawKindComboItemX(object s, DrawItemEventArgs e)')
     open(main, 'w', encoding='utf-8').write(s)
     out = run_verify()
     if 'VERIFY OK' in out:
@@ -589,7 +595,6 @@ try:
     e = e.replace('if (f.diyTitleShow && title.Length > 0)', 'if (f.diyTitleShow && false && title.Length > 0)')
     open(eng, 'w', encoding='utf-8').write(e)
     s = open(main, encoding='utf-8').read()
-    s = s.replace('new DiySpinnerColumn { Name = "Mm"', 'new DataGridViewTextBoxColumn { Name = "Mm"')
     open(main, 'w', encoding='utf-8').write(s)
     l = open(logic, encoding='utf-8').read()
     l = l.replace('mkChip(fl, "今天(自动)", "{today}", "")', 'mkChip(fl, "今天NEV", "{today}", "")')
@@ -602,6 +607,142 @@ try:
         fails.append('case39: 期望变红但 VERIFY OK')
     else:
         print('case39 变红 OK (diy structured upgrade)')
+    restore()
+
+    # ---- case40：卡片宽度不再跟随容器 → 卡片紧凑化断言变红 ----
+    s = open(diy, encoding='utf-8').read()
+    s = s.replace('Width = w;', '// negative40: card width removed')
+    open(diy, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case40: 期望变红但 VERIFY OK')
+    else:
+        print('case40 变红 OK (diy card compact layout)')
+    restore()
+
+    # ---- case41：底部按钮栏改回 64px 大按钮 → 紧凑按钮栏断言变红 ----
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('FlowLayoutPanel diyBar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 30',
+                  'FlowLayoutPanel diyBar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 64')
+    open(main, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case41: 期望变红但 VERIFY OK')
+    else:
+        print('case41 变红 OK (diy compact bar)')
+    restore()
+
+    # ---- case42：BuildFree diy 分支退回读旧字段 label/value → 预览渲染断言变红 ----
+    e = open(eng, encoding='utf-8').read()
+    e = e.replace('string tx = ExpandDiyTokens(r.text == null ? "" : r.text.Trim(), L.dateSep);',
+                  'string tx = ExpandDiyTokens(r.label == null ? "" : r.label.Trim(), L.dateSep);')
+    open(eng, 'w', encoding='utf-8').write(e)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case42: 期望变红但 VERIFY OK')
+    else:
+        print('case42 变红 OK (free diy text render)')
+    restore()
+
+    # ---- case43：panelFree 塞回 TLP → 自适应断言变红 ----
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('content.Controls.Add(panelFree);', '// negative43: panelFree back into TLP')
+    open(main, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case43: 期望变红但 VERIFY OK')
+    else:
+        print('case43 变红 OK (adaptive edit column)')
+    restore()
+
+    # ---- case44：DIY 高度自适应失效 → 断言变红 ----
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('if (panelDiy.Height != target) panelDiy.Height = target;', '// negative44: no adaptive height')
+    open(main, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case44: 期望变红但 VERIFY OK')
+    else:
+        print('case44 变红 OK (adaptive height)')
+    restore()
+
+    # ---- case45：弹窗预览断开卡片事件 → 实时预览断言变红 ----
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('diyCards.Changed += pvRefresh;', '// negative45: preview not wired')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case45: 期望变红但 VERIFY OK')
+    else:
+        print('case45 变红 OK (dialog live preview)')
+    restore()
+
+    # ---- case46：滚动保持失效 → 断言变红 ----
+    s = open(diy, encoding='utf-8').read()
+    s = s.replace('private void RestoreScroll(Point sp, bool revealActive)', 'private void RestoreScrollX(Point sp, bool revealActive)')
+    open(diy, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case46: 期望变红但 VERIFY OK')
+    else:
+        print('case46 变红 OK (diy scroll keep)')
+    restore()
+
+    # ---- case47：↑↓ 排序退回全量 Rebuild（控件销毁重建抖动）→ 防抖断言变红 ----
+    s = open(diy, encoding='utf-8').read()
+    s = s.replace('stack.Controls.SetChildIndex(card, j);', 'Rebuild();  // negative47: full rebuild')
+    open(diy, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case47: 期望变红但 VERIFY OK')
+    else:
+        print('case47 变红 OK (no-flicker card reuse)')
+    restore()
+
+    # ---- case48：弹窗预览退回「品名空即返回 null」→ 预览断言变红 ----
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('Preset tmp = CollectResult(true);', 'Preset tmp = CollectResult();  // negative48: empty name kills preview')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case48: 期望变红但 VERIFY OK')
+    else:
+        print('case48 变红 OK (dialog preview empty name)')
+    restore()
+
+    # ---- case49：↑↓ 调序后不刷新预览 → 预览断言变红 ----
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('// ↑↓ 调序后预览要立刻跟着变', '// negative49: order preview removed')
+    l = l.replace('      RefreshDialogPreview();\n    }\n\n    // 从字段行当前视觉位置反推打印顺序',
+                  '    }\n\n    // 从字段行当前视觉位置反推打印顺序')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case49: 期望变红但 VERIFY OK')
+    else:
+        print('case49 变红 OK (dialog order live preview)')
+    restore()
+
+    # ---- case50：预览比例布局移除 → 预览断言变红 ----
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('private void LayoutDialogPreview()', 'private void LayoutDialogPreviewX()')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case50: 期望变红但 VERIFY OK')
+    else:
+        print('case50 变红 OK (dialog preview ratio)')
+    restore()
+
+    # ---- case51：打印说明退回旧版 → 帮助断言变红 ----
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('【打印】先「+ 加入队列」并设置份数', 'negative51: old help')
+    open(main, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case51: 期望变红但 VERIFY OK')
+    else:
+        print('case51 变红 OK (help print guide)')
     restore()
     shutil.copy(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29', os.path.join(root, 'WheelNumeric.cs'))
     os.remove(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29')
@@ -616,7 +757,7 @@ finally:
         shutil.copy(theme + '.ncbak19', theme)
         os.remove(theme + '.ncbak19')
     restore()
-    for f in (logic_bak, main_bak, store_bak, eng_bak):
+    for f in (logic_bak, main_bak, store_bak, eng_bak, diy_bak):
         if os.path.exists(f):
             os.remove(f)
 
@@ -627,4 +768,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：39 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：51 个 case 全部证明会变红，还原后复绿')

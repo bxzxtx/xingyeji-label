@@ -95,9 +95,12 @@ namespace XingYeJiLabel
   {
     public string id = "";
     public string kind = "row";     // row | para
+    public string text = "";        // 自由文本（可含日期代号 {today} / {today+N}，打印时解析为实际日期）
+    public bool rightOn = false;    // 行尾区显隐（UI 状态；false = 未启用行尾）
+    public string right = "";       // 行尾文字（右对齐贴行尾；rightOn=false 时忽略）
+    // 旧字段（仅兼容读入：旧数据 label+value 合并迁移为 text，保存时保留空串）
     public string label = "";
-    public string value = "";       // 可含日期代号 {today} / {today+N}（打印时解析为实际日期）
-    public string right = "";
+    public string value = "";
     public double mm = 0;           // 0=使用默认字号
     public bool bold = false;
     public bool show = true;        // 打印显示开关（false = 仅在编辑区保留、不打印）
@@ -106,9 +109,21 @@ namespace XingYeJiLabel
     public DiyRow Clone()
     {
       DiyRow r = new DiyRow();
-      r.id = id; r.kind = kind; r.label = label; r.value = value;
-      r.right = right; r.mm = mm; r.bold = bold; r.show = show; r.align = align;
+      r.id = id; r.kind = kind; r.text = text; r.rightOn = rightOn; r.right = right;
+      r.label = label; r.value = value;
+      r.mm = mm; r.bold = bold; r.show = show; r.align = align;
       return r;
+    }
+
+    // 旧数据迁移：text 为空且 label/value 非空 → 合并为一段文字（与旧渲染「字段名：值」一致）
+    public void MigrateLegacy()
+    {
+      if (text != null && text.Trim().Length > 0) return;
+      string lb = label == null ? "" : label.Trim();
+      string vl = value == null ? "" : value.Trim();
+      if (lb.Length == 0 && vl.Length == 0) return;
+      text = lb.Length > 0 && vl.Length > 0 ? lb + "：" + vl : (lb.Length > 0 ? lb : vl);
+      if (right != null && right.Trim().Length > 0) rightOn = true;
     }
   }
 

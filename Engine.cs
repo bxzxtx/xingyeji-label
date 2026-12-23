@@ -456,9 +456,9 @@ namespace XingYeJiLabel
       });
     }
 
-    // 真自由 DIY 标签：条目=字段名/值/行尾文字（值留空=整行自由文字，无冒号）；
-    // 支持水平居中 / 垂直显示（逐字竖排，列序从右向左）/ 加粗 / 字号（diyMm=0 跟随排版正文字号）；
-    // 每条可设「印」=false 不打印（编辑区保留）；值可含日期代号 {today}/{today+N}
+    // 真自由 DIY 标签：条目 = 一段自由文字（text，可含 {today}/{today+N} 代号）+ 可选行尾文字（right，右对齐）；
+    // 行=单行（行尾右对齐贴行尾），段落=整段可折行；支持水平居中 / 垂直显示 / 加粗 / 字号（mm=0 跟随排版正文字号）；
+    // 每条可设「印」=false 不打印（编辑区保留）；全空条目（text/right 全空）自动跳过
     private static LabelJob BuildDiy(LabelJob j, LayoutSettings L, Preset p, double scale)
     {
       double sx = L.xScale / 100.0;
@@ -470,12 +470,11 @@ namespace XingYeJiLabel
         {
           if (r == null) continue;
           if (!r.show) continue;   // 「印」关掉的条目只在编辑区保留，不打印
-          string lb = ExpandDiyTokens(r.label == null ? "" : r.label.Trim(), L.dateSep);
-          string vl = ExpandDiyTokens(r.value == null ? "" : r.value.Trim(), L.dateSep);
-          string tl = ExpandDiyTokens(r.right == null ? "" : r.right.Trim(), L.dateSep);
-          if (lb.Length == 0 && vl.Length == 0 && tl.Length == 0) continue;
+          string tx = ExpandDiyTokens(r.text == null ? "" : r.text.Trim(), L.dateSep);
+          string tl = (r.rightOn && r.right != null ? ExpandDiyTokens(r.right.Trim(), L.dateSep) : "");
+          if (tx.Length == 0 && tl.Length == 0) continue;   // 全空条目不打印、不占行高
           DiyRow c = new DiyRow();
-          c.label = lb; c.value = vl; c.right = tl; c.kind = "row";
+          c.text = tx; c.right = tl; c.kind = r.kind == "para" ? "para" : "row";
           c.bold = r.bold || p.diyBold;
           c.mm = r.mm > 0 ? r.mm : p.diyMm;
           c.align = r.align;
@@ -577,37 +576,33 @@ namespace XingYeJiLabel
         DiyRow r = items[k];
         double size = rowSize[k];
         double h = rowH[k];
-        string lb = r.label, vl = r.value, tl = r.right;
-        if (vl.Length == 0 && tl.Length == 0)
+        string tx = r.text, tl = r.right;
+        if (r.kind == "para" && tl.Length == 0)
         {
-          // 段落：纯文字整行输出（对齐：条目显式 > 全局居中），超宽自动换行；显式字号不压缩
-          double s2 = FitSize(lb, size, innerW / Math.Max(0.2, sx), j.fontName, r.bold, explicitMm[k]);
+          // 段落：整段自由文字输出（对齐：条目显式 > 全局居中），超宽自动换行；显式字号不压缩
+          double s2 = FitSize(tx, size, innerW / Math.Max(0.2, sx), j.fontName, r.bold, explicitMm[k]);
           double ph = Math.Max(h, s2 * 2.6);
-          bool longPara = GdiEngine.MeasureWidthMm(lb, j.fontName, s2, r.bold) > innerW;
-          AddText(j, pad, y, innerW, ph, lb, s2, r.bold, r.align != 0 ? r.align : (p.diyCenter ? 1 : 0), sx, longPara);
+          bool longPara = GdiEngine.MeasureWidthMm(tx, j.fontName, s2, r.bold) > innerW;
+          AddText(j, pad, y, innerW, ph, tx, s2, r.bold, r.align != 0 ? r.align : (p.diyCenter ? 1 : 0), sx, longPara);
           y += ph + rowGap;
         }
         else
         {
-          string left = lb.Length > 0 ? lb + "：" : "";
-          string whole = left + vl + (tl.Length > 0 ? " " + tl : "");
+          // 行：一段文字（冒号、分隔符都是文字本身的一部分）+ 可选行尾（右对齐贴行尾）
+          string whole = tx + (tl.Length > 0 ? " " + tl : "");
           double s2 = FitSize(whole, size, innerW / Math.Max(0.2, sx), j.fontName, r.bold, explicitMm[k]);
           int al = r.align != 0 ? r.align : (p.diyCenter ? 1 : 0);
-          if (al != 0)
+          if (al != 0 || tl.Length == 0)
           {
-            // 条目显式居中/右对齐（或全局居中）：整行（字段名+值+行尾）作为整体输出
-            AddText(j, pad, y, innerW, h, whole, s2, r.bold, al, sx, false);
+            // 条目显式居中/右对齐（或无行尾）：整行作为整体输出
+            AddText(j, pad + (tl.Length > 0 && al == 0 ? L.indentMm : 0), y,
+              innerW - (tl.Length > 0 && al == 0 ? L.indentMm : 0), h, whole, s2, r.bold, al, sx, false);
           }
           else
           {
-            AddText(j, pad + L.indentMm, y, innerW - L.indentMm, h, left, s2, r.bold, 0, sx, false);
-            double leftW = GdiEngine.MeasureWidthMm(left, j.fontName, s2, r.bold) / Math.Max(0.2, sx);
-            double tailW = tl.Length > 0
-              ? GdiEngine.MeasureWidthMm(tl, j.fontName, s2 * 0.92, r.bold) / Math.Max(0.2, sx) + 1 : 0;
-            AddText(j, pad + L.indentMm + leftW, y,
-              Math.Max(1, innerW - L.indentMm - leftW - tailW), h, vl, s2, r.bold, 0, sx, false);
-            if (tl.Length > 0)
-              AddText(j, pad, y, innerW, h, tl, s2 * 0.92, r.bold, 2, sx, false);
+            // 有行尾：主文本左对齐起排，行尾以 92% 字号右对齐贴行尾（与生产/开封标签行尾段一致）
+            AddText(j, pad + L.indentMm, y, innerW - L.indentMm, h, tx, s2, r.bold, 0, sx, false);
+            AddText(j, pad, y, innerW, h, tl, s2 * 0.92, r.bold, 2, sx, false);
           }
           y += h + rowGap;
         }
@@ -616,13 +611,11 @@ namespace XingYeJiLabel
       return j;
     }
 
-    // 竖排用：条目单行文本（字段：值 / 纯文字）
+    // 竖排用：条目单行文本（自由文字整体）
     private static string DiyText(DiyRow r)
     {
-      string lb = r.label == null ? "" : r.label.Trim();
-      string vl = r.value == null ? "" : r.value.Trim();
-      if (vl.Length == 0) return lb;
-      return lb.Length > 0 ? lb + "：" + vl : vl;
+      string tx = r.text == null ? "" : r.text.Trim();
+      return tx;
     }
 
     public static LabelJob BuildFree(LayoutSettings L, FreeData f)
@@ -651,10 +644,10 @@ namespace XingYeJiLabel
         foreach (DiyRow r in f.diyRows)
         {
           if (!r.show) continue;   // 「印」关掉的条目只在编辑区保留，不打印
-          string k = ExpandDiyTokens(r.label == null ? "" : r.label.Trim(), L.dateSep);
-          string val = ExpandDiyTokens(r.value == null ? "" : r.value.Trim(), L.dateSep);
-          string right = ExpandDiyTokens(r.right == null ? "" : r.right.Trim(), L.dateSep);
-          if (k.Length == 0 && val.Length == 0 && right.Length == 0) continue;
+          // 自由文本渲染（与预设 BuildDiy 一致）：主文字 = text（可含 {today} 代号），行尾 = right（右对齐贴行尾）
+          string tx = ExpandDiyTokens(r.text == null ? "" : r.text.Trim(), L.dateSep);
+          string tl = (r.rightOn && r.right != null ? ExpandDiyTokens(r.right.Trim(), L.dateSep) : "");
+          if (tx.Length == 0 && tl.Length == 0) continue;   // 全空条目不打印、不占行高
           bool para = r.kind == "para";
           double size = r.mm > 0 ? r.mm * scale : (para ? Math.Max(1.6, L.rowMm - 0.5) * scale : L.rowMm * scale);
           double h = para ? Math.Max(size * 2.6, L.rowH * scale) : L.rowH * scale;
@@ -663,28 +656,24 @@ namespace XingYeJiLabel
 
           if (para)
           {
-            string text = k + (k.Length > 0 && val.Length > 0 ? "：" : "") + val;
-            AddText(j, pad + L.indentMm, y, innerW - L.indentMm, h, text, size,
+            // 段落：整段自由文字，超宽折行
+            AddText(j, pad + L.indentMm, y, innerW - L.indentMm, h, tx, size,
               r.bold, r.align, sx, true);
           }
-          else if (r.align == 1 || r.align == 2)
+          else if (r.align != 0 || tl.Length == 0)
           {
-            // 条目显式居中/右对齐：整行（字段名+值+行尾）作为整体输出
-            string whole = k + (k.Length > 0 && val.Length > 0 ? "：" : "") + val + (right.Length > 0 ? " " + right : "");
-            AddText(j, pad, y, innerW, h, whole, size, r.bold || rowBold, r.align, sx, false);
+            // 显式居中/右对齐，或没有行尾：整行作为整体输出
+            string whole = tx + (tl.Length > 0 ? "  " + tl : "");
+            AddText(j, pad + (tl.Length > 0 ? L.indentMm : 0), y,
+              innerW - (tl.Length > 0 ? L.indentMm : 0), h, whole, size,
+              r.bold || rowBold, r.align, sx, false);
           }
           else
           {
-            string left = k + (k.Length > 0 ? "：" : "");
-            AddText(j, pad + L.indentMm, y, innerW - L.indentMm, h, left, size,
+            // 有行尾：主文本左对齐起排，行尾以 92% 字号右对齐贴行尾（与生产/开封标签行尾段一致）
+            AddText(j, pad + L.indentMm, y, innerW - L.indentMm, h, tx, size,
               r.bold || rowBold, 0, sx, false);
-            double leftW = GdiEngine.MeasureWidthMm(left, j.fontName, size, r.bold || rowBold) / Math.Max(0.2, sx);
-            AddText(j, pad + L.indentMm + leftW, y,
-              Math.Max(1, innerW - L.indentMm - leftW - 1), h, val, size, r.bold || rowBold, 0, sx, false);
-            if (right.Length > 0)
-            {
-              AddText(j, pad, y, innerW, h, right, size * 0.92, r.bold || rowBold, 2, sx, false);
-            }
+            AddText(j, pad, y, innerW, h, tl, size * 0.92, r.bold || rowBold, 2, sx, false);
           }
           y += h + L.rowGap * scale;
         }
