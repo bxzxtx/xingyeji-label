@@ -23,6 +23,7 @@ namespace XingYeJiLabel
     public bool diyVert = false;
     public bool diyBold = false;
     public double diyMm = 0;
+    public bool diyTitleShow = false;   // 打印时显示标题（p.name 兼作打印标题；默认不打印，仅作列表识别）
 
     public Preset() { }
     public Preset(string id, string name, string t, string storage, int shelf, string unit, int qty)
@@ -95,16 +96,18 @@ namespace XingYeJiLabel
     public string id = "";
     public string kind = "row";     // row | para
     public string label = "";
-    public string value = "";
+    public string value = "";       // 可含日期代号 {today} / {today+N}（打印时解析为实际日期）
     public string right = "";
     public double mm = 0;           // 0=使用默认字号
     public bool bold = false;
+    public bool show = true;        // 打印显示开关（false = 仅在编辑区保留、不打印）
+    public int align = 0;           // 0=左（跟随） 1=居中 2=右
 
     public DiyRow Clone()
     {
       DiyRow r = new DiyRow();
       r.id = id; r.kind = kind; r.label = label; r.value = value;
-      r.right = right; r.mm = mm; r.bold = bold;
+      r.right = right; r.mm = mm; r.bold = bold; r.show = show; r.align = align;
       return r;
     }
   }
@@ -123,6 +126,7 @@ namespace XingYeJiLabel
     public bool border = false;
     public string freeLayout = "classic";   // classic | diy
     public string diyTitle = "";
+    public bool diyTitleShow = true;    // 打印时显示 DIY 标题（旧版总是打印，默认保持 true）
     public List<DiyRow> diyRows = new List<DiyRow>();
 
     public FreeData Clone()
@@ -131,7 +135,7 @@ namespace XingYeJiLabel
       d.name = name; d.model = model; d.spec = spec; d.price = price;
       d.date = date; d.note = note; d.show = show.Clone();
       d.scale = scale; d.qty = qty; d.border = border;
-      d.freeLayout = freeLayout; d.diyTitle = diyTitle;
+      d.freeLayout = freeLayout; d.diyTitle = diyTitle; d.diyTitleShow = diyTitleShow;
       foreach (DiyRow r in diyRows) d.diyRows.Add(r.Clone());
       return d;
     }

@@ -25,6 +25,7 @@ $files = @(
   (Join-Path $here 'MainForm.cs'),
   (Join-Path $here 'MainForm.Logic.cs'),
   (Join-Path $here 'WheelNumeric.cs'),
+  (Join-Path $here 'DiySpinnerColumn.cs'),
   (Join-Path $here 'WheelCombo.cs'),
   (Join-Path $here 'UpdateCheck.cs'),
   (Join-Path $here 'Theme.cs'),

@@ -123,6 +123,7 @@ namespace XingYeJiLabel
       p.diyVert = Json.Bool(Json.Get(o, "diyVert"), false);
       p.diyBold = Json.Bool(Json.Get(o, "diyBold"), false);
       p.diyMm = Json.Num(Json.Get(o, "diyMm"), 0);
+      p.diyTitleShow = Json.Bool(Json.Get(o, "diyTitleShow"), false);   // 旧数据无此键 = 默认不打印标题（旧行为）
       System.Collections.IList arr = Json.AsList(Json.Get(o, "diyItems"));
       if (arr != null)
         foreach (object it in arr)
@@ -136,6 +137,8 @@ namespace XingYeJiLabel
           r.right = Json.Str(Json.Get(it, "right"));
           r.mm = Json.Num(Json.Get(it, "mm"), 0);
           r.bold = Json.Bool(Json.Get(it, "bold"), false);
+          r.show = Json.Bool(Json.Get(it, "show"), true);               // 旧数据无此键 = 打印（旧行为）
+          r.align = Json.Int(Json.Get(it, "align"), 0);
           p.diyItems.Add(r);
         }
     }
@@ -229,6 +232,7 @@ namespace XingYeJiLabel
       f.border = Json.Bool(Json.Get(o, "border"), false);
       f.freeLayout = Json.Str(Json.Get(o, "freeLayout"));
       f.diyTitle = Json.Str(Json.Get(o, "diyTitle"));
+      f.diyTitleShow = Json.Bool(Json.Get(o, "diyTitleShow"), true);   // 旧数据无此键 = 总是打印标题（旧行为）
       System.Collections.IList rows = Json.AsList(Json.Get(o, "diyRows"));
       if (rows != null)
         foreach (object r in rows)
@@ -241,6 +245,8 @@ namespace XingYeJiLabel
           dr.right = Json.Str(Json.Get(r, "right"));
           dr.mm = Json.Num(Json.Get(r, "mm"), 0);
           dr.bold = Json.Bool(Json.Get(r, "bold"), false);
+          dr.show = Json.Bool(Json.Get(r, "show"), true);
+          dr.align = Json.Int(Json.Get(r, "align"), 0);
           f.diyRows.Add(dr);
         }
       return f;

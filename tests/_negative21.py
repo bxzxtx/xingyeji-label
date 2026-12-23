@@ -583,6 +583,26 @@ try:
     else:
         print('case38 变红 OK (open storage merged into by row)')
     restore()
+    # 39) DIY 条目结构化升级（日期代号/显隐/spinner/标题开关）摘掉 → 断言应变红
+    e = open(eng, encoding='utf-8').read()
+    e = e.replace('if (!r.show) continue;', 'if (false) continue; // negative39')
+    e = e.replace('if (f.diyTitleShow && title.Length > 0)', 'if (f.diyTitleShow && false && title.Length > 0)')
+    open(eng, 'w', encoding='utf-8').write(e)
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('new DiySpinnerColumn { Name = "Mm"', 'new DataGridViewTextBoxColumn { Name = "Mm"')
+    open(main, 'w', encoding='utf-8').write(s)
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('mkChip(fl, "今天(自动)", "{today}", "")', 'mkChip(fl, "今天NEV", "{today}", "")')
+    open(logic, 'w', encoding='utf-8').write(l)
+    st = open(store, encoding='utf-8').read()
+    st = st.replace('r.show = Json.Bool(Json.Get(it, "show"), true)', 'r.show = true; // negative39')
+    open(store, 'w', encoding='utf-8').write(st)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case39: 期望变红但 VERIFY OK')
+    else:
+        print('case39 变红 OK (diy structured upgrade)')
+    restore()
     shutil.copy(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29', os.path.join(root, 'WheelNumeric.cs'))
     os.remove(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29')
 finally:
@@ -607,4 +627,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：38 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：39 个 case 全部证明会变红，还原后复绿')

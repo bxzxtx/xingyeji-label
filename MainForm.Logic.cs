@@ -174,6 +174,7 @@ namespace XingYeJiLabel
       cbShowDate.Checked = f.show.date;
       cbFreeBorder.Checked = f.border;
       txtDiyTitle.Text = f.diyTitle;
+      chkDiyTitleShow.Checked = f.diyTitleShow;
       updating = prevUpdating;
     }
 
@@ -306,6 +307,7 @@ namespace XingYeJiLabel
         f.border = cbFreeBorder.Checked;
         f.freeLayout = rbDiy.Checked ? "diy" : "classic";
         f.diyTitle = txtDiyTitle.Text;
+        f.diyTitleShow = chkDiyTitleShow.Checked;
         CollectDiy();
       }
       d.draft.qty = 1;   // 加入队列固定 1 份，份数在打印队列里改
@@ -886,7 +888,7 @@ namespace XingYeJiLabel
       dgvDiy.Rows.Clear();
       foreach (DiyRow r in d.draft.diyRows)
         dgvDiy.Rows.Add(new object[] { r.kind, r.label, r.value, r.right,
-          r.mm > 0 ? (object)r.mm.ToString("0.0") : "", r.bold, r.id });
+          r.mm > 0 ? (object)r.mm.ToString("0.0") : "", r.align, r.bold, r.show, r.id });
       dgvDiy.ResumeLayout(false);
       updating = prevUpdating;
     }
@@ -909,9 +911,58 @@ namespace XingYeJiLabel
         double.TryParse(Convert.ToString(row.Cells["Mm"].Value), out mm);
         r.mm = mm;
         r.bold = Convert.ToBoolean(row.Cells["Bold"].Value);
+        r.show = row.Cells["Show"].Value is bool ? (bool)row.Cells["Show"].Value : true;
+        r.align = row.Cells["Align"].Value is int ? (int)row.Cells["Align"].Value : 0;
         rows.Add(r);
       }
       d.draft.diyRows = rows;
+    }
+
+    // 对齐下拉的数据源（跟随=左 / 居中 / 右）
+    private static DataTable AlignTable()
+    {
+      DataTable t = new DataTable();
+      t.Columns.Add("cn", typeof(string));
+      t.Columns.Add("val", typeof(int));
+      t.Rows.Add("左", 0);
+      t.Rows.Add("居中", 1);
+      t.Rows.Add("右", 2);
+      return t;
+    }
+
+    // 往指定网格行「内容」末尾插入日期代号（{today}/{today+N}），打印时解析为实际日期。
+    // 用户场景：段落里先打「今天是」，点＋选「今天」→ 内容变成「今天是{today}」
+    private void InsertDiyTokenMenu(DataGridView grid, int rowIndex)
+    {
+      grid.EndEdit();
+      ContextMenuStrip m = new ContextMenuStrip();
+      string[] items = { "今天  {today}", "明天  {today+1}", "后天  {today+2}", "7天后  {today+7}", "30天后  {today+30}" };
+      string[] tokens = { "{today}", "{today+1}", "{today+2}", "{today+7}", "{today+30}" };
+      for (int i = 0; i < items.Length; i++)
+      {
+        string tk = tokens[i];
+        m.Items.Add(items[i], null, delegate
+        {
+          object cur = grid.Rows[rowIndex].Cells["Value"].Value;
+          string txt = cur == null ? "" : cur.ToString();
+          grid.Rows[rowIndex].Cells["Value"].Value = txt + tk;
+          CollectDiy(); RefreshPreview(); Save();
+        });
+      }
+      m.Show(Cursor.Position);   // 在「＋」按钮点击处弹出（单元格矩形坐标转换繁琐，鼠标位置最直观）
+    }
+
+    // 添加一条日期条目：label 前缀 + {today}/{today+N} 代号
+    private void AddDiyTokenRow(string labelPrefix, string token)
+    {
+      CollectDiy();
+      DiyRow r = new DiyRow();
+      r.id = "dr_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+      r.kind = "row";
+      r.label = labelPrefix;
+      r.value = token;
+      d.draft.diyRows.Add(r);
+      RefreshDiyGrid(); RefreshPreview(); Save();
     }
 
     private void AddDiyRow(bool para)
@@ -1817,6 +1868,7 @@ namespace XingYeJiLabel
     // DIY 真自由条目编辑器
     private DataGridView diyGrid;
     private CheckBox chkDiyCenter, chkDiyVert, chkDiyBold;
+    private CheckBox chkDiyTitleShow;   // DIY 预设打印标题开关（名称兼作打印标题）
     private NumericUpDown numDiyMm;
     private Control diyEditorCtl;
     // 字段行的行内排序按钮栏（新增/编辑标签弹窗与主窗右侧编辑面板同一套交互）
@@ -2014,26 +2066,45 @@ namespace XingYeJiLabel
       // 复选框列单击即勾选，按钮列（↑↓×）不受影响
       diyGrid.EditMode = DataGridViewEditMode.EditOnEnter;
       diyGrid.Columns.Add("lb", "字段名");
-      diyGrid.Columns[0].Width = 90;
-      diyGrid.Columns.Add("vl", "值（留空=整行文字）");
+      diyGrid.Columns[0].Width = 72;
+      diyGrid.Columns.Add("vl", "值（可含 {today} 日期代号）");
       diyGrid.Columns[1].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
       diyGrid.Columns.Add("tl", "行尾");
-      diyGrid.Columns[2].Width = 60;
-      // 单条目排版：字号mm（留空/0=跟随全局或排版）与加粗，与右侧「编辑标签」面板一致
-      DataGridViewTextBoxColumn cMm = new DataGridViewTextBoxColumn();
-      cMm.HeaderText = "字号mm"; cMm.Width = 64;   // 56px 在 125% DPI 下表头「字号mm」被裁
-      cMm.ToolTipText = "留空或 0 = 跟随下方全局字号；填写则本条目单独生效";
-      diyGrid.Columns.Add(cMm);
-      DataGridViewCheckBoxColumn cBold = new DataGridViewCheckBoxColumn();
-      cBold.HeaderText = "粗"; cBold.Width = 34;
-      diyGrid.Columns.Add(cBold);
-      DataGridViewButtonColumn cUp = new DataGridViewButtonColumn { Width = 34, FlatStyle = FlatStyle.Popup };
-      DataGridViewButtonColumn cDown = new DataGridViewButtonColumn { Width = 34, FlatStyle = FlatStyle.Popup };
-      DataGridViewButtonColumn cDel = new DataGridViewButtonColumn { Width = 34, FlatStyle = FlatStyle.Popup };
+      diyGrid.Columns[2].Width = 44;
+      // 单条目排版：字号mm（上下调节 spinner，留空/0=跟随全局）+ 对齐 + 加粗 + 打印开关，与主窗自由填写面板一致
+      DiySpinnerColumn cMm2 = new DiySpinnerColumn();
+      cMm2.HeaderText = "字号"; cMm2.Width = 46;   // 窄列两位数足够；上下键/上下按钮调节
+      cMm2.ToolTipText = "留空或 0 = 跟随下方全局字号；填写则本条目单独生效";
+      diyGrid.Columns.Add(cMm2);
+      DataGridViewComboBoxColumn cAlign2 = new DataGridViewComboBoxColumn();
+      cAlign2.Name = "align"; cAlign2.HeaderText = "对齐"; cAlign2.Width = 50;
+      DataTable alignTbl2 = new DataTable();
+      alignTbl2.Columns.Add("cn", typeof(string));
+      alignTbl2.Columns.Add("val", typeof(int));
+      alignTbl2.Rows.Add("左", 0);
+      alignTbl2.Rows.Add("居中", 1);
+      alignTbl2.Rows.Add("右", 2);
+      cAlign2.DataSource = alignTbl2; cAlign2.DisplayMember = "cn"; cAlign2.ValueMember = "val";
+      cAlign2.FlatStyle = FlatStyle.Popup;
+      diyGrid.Columns.Add(cAlign2);
+      DataGridViewCheckBoxColumn cBold2 = new DataGridViewCheckBoxColumn();
+      cBold2.HeaderText = "粗"; cBold2.Width = 26;
+      diyGrid.Columns.Add(cBold2);
+      DataGridViewCheckBoxColumn cShow2 = new DataGridViewCheckBoxColumn();
+      cShow2.HeaderText = "印"; cShow2.Width = 26;
+      cShow2.ToolTipText = "勾选 = 打印该条目；不勾 = 仅在编辑区保留，标签上不输出";
+      diyGrid.Columns.Add(cShow2);
+      DataGridViewButtonColumn cPlus2 = new DataGridViewButtonColumn { Width = 26, FlatStyle = FlatStyle.Popup };
+      diyGrid.Columns.Add(cPlus2);
+      DataGridViewButtonColumn cUp = new DataGridViewButtonColumn { Width = 24, FlatStyle = FlatStyle.Popup };
+      DataGridViewButtonColumn cDown = new DataGridViewButtonColumn { Width = 24, FlatStyle = FlatStyle.Popup };
+      DataGridViewButtonColumn cDel = new DataGridViewButtonColumn { Width = 24, FlatStyle = FlatStyle.Popup };
       diyGrid.Columns.Add(cUp); diyGrid.Columns.Add(cDown); diyGrid.Columns.Add(cDel);
       cUp.Name = "up"; cUp.HeaderText = "↑"; cUp.Text = "↑"; cUp.UseColumnTextForButtonValue = true;
       cDown.Name = "down"; cDown.HeaderText = "↓"; cDown.Text = "↓"; cDown.UseColumnTextForButtonValue = true;
       cDel.Name = "del"; cDel.HeaderText = "×"; cDel.Text = "×"; cDel.UseColumnTextForButtonValue = true;
+      cPlus2.Name = "plus"; cPlus2.HeaderText = "＋"; cPlus2.Text = "＋"; cPlus2.UseColumnTextForButtonValue = true;
+      cPlus2.ToolTipText = "往该条目内容末尾插入日期代号，打印时解析为实际日期";
       // 类型列（行/段落）与右侧「编辑标签」面板一致：段落 = 整行自由文字（无冒号）。
       // FlatStyle 用 Popup：Flat 在启用视觉样式时下拉列表与单元格会渲染成黑块（右侧面板已踩过）
       DataTable diyKindTbl = new DataTable();
@@ -2058,6 +2129,25 @@ namespace XingYeJiLabel
         if (cn == "up" && e.RowIndex > 0) { diyGrid.EndEdit(); SwapDiyRows(e.RowIndex, e.RowIndex - 1); }
         else if (cn == "down" && e.RowIndex < diyGrid.Rows.Count - 1) { diyGrid.EndEdit(); SwapDiyRows(e.RowIndex, e.RowIndex + 1); }
         else if (cn == "del") { diyGrid.EndEdit(); diyGrid.Rows.RemoveAt(e.RowIndex); UpdateDiyGridHeight(); }
+        else if (cn == "plus")
+        {
+          // 往该条目内容末尾插入日期代号：段落里打「今天是」再点＋选「今天」→「今天是{today}」
+          diyGrid.EndEdit();
+          ContextMenuStrip tk = new ContextMenuStrip();
+          string[] labels = { "今天  {today}", "明天  {today+1}", "后天  {today+2}", "7天后  {today+7}", "30天后  {today+30}" };
+          string[] tokens = { "{today}", "{today+1}", "{today+2}", "{today+7}", "{today+30}" };
+          int srcRow = e.RowIndex;
+          for (int i = 0; i < labels.Length; i++)
+          {
+            string token = tokens[i];
+            tk.Items.Add(labels[i], null, delegate
+            {
+              object cur = diyGrid.Rows[srcRow].Cells["vl"].Value;
+              diyGrid.Rows[srcRow].Cells["vl"].Value = (cur == null ? "" : cur.ToString()) + token;
+            });
+          }
+          tk.Show(Cursor.Position);   // 在「＋」按钮点击处弹出
+        }
       };
       // 值格类型化编辑：字段名决定值控件——日期双击选日期、保质期双击改数字＋单位、
       // 储存方式=下拉、到期日期自动重算（= 开封/生产日期 + 开封/普通保质期 − 1）
@@ -2119,7 +2209,7 @@ namespace XingYeJiLabel
         b.Click += delegate
         {
           diyGrid.EndEdit();
-          int idx = diyGrid.Rows.Add("row", label, DiyDefaultFor(label, val), right, "", false);
+          int idx = diyGrid.Rows.Add("row", label, DiyDefaultFor(label, val), right, "", 0, false, true);
           UpdateDiyGridHeight();
           ApplyDiyValueCellType(diyGrid.Rows[idx]);
           RecalcDiyExpiry();
@@ -2148,6 +2238,9 @@ namespace XingYeJiLabel
         mkChip(fl, "产地", "", "");
         mkChip(fl, "生产商", "", "");
         mkChip(fl, "电话", "", "");
+        // 日期代号条目：值存 {today}/{today+N}，打印时解析为实际日期（标签名避开「日期」精确匹配，防双击值格误触发日期选择器）
+        mkChip(fl, "今天(自动)", "{today}", "");
+        mkChip(fl, "7天后(自动)", "{today+7}", "");
       });
       mkGroup("行尾", delegate(FlowLayoutPanel fl)
       {
@@ -2166,7 +2259,7 @@ namespace XingYeJiLabel
       Button btnAddItem = new Button { Text = "+ 自定义条目", Width = 96, Height = 26 };
       btnAddItem.Click += delegate
       {
-        diyGrid.Rows.Add("row", "", "", "", "", false);
+        diyGrid.Rows.Add("row", "", "", "", "", 0, false, true);
         UpdateDiyGridHeight();
         diyGrid.CurrentCell = diyGrid.Rows[diyGrid.Rows.Count - 1].Cells[1];
       };
@@ -2174,11 +2267,13 @@ namespace XingYeJiLabel
       chkDiyCenter = new CheckBox { Text = "水平居中", AutoSize = true };
       chkDiyVert = new CheckBox { Text = "垂直显示", AutoSize = true };
       chkDiyBold = new CheckBox { Text = "加粗", AutoSize = true };
+      chkDiyTitleShow = new CheckBox { Text = "打印标题", AutoSize = true };
       numDiyMm = new WheelNumeric { Minimum = 0, Maximum = 20, DecimalPlaces = 1, Value = 0, Width = 56 };
       Label mmTip = new Label { Text = "字号mm（0=跟随排版）", AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(8, 8, 4, 0) };
       diyOpts.Controls.Add(chkDiyCenter);
       diyOpts.Controls.Add(chkDiyVert);
       diyOpts.Controls.Add(chkDiyBold);
+      diyOpts.Controls.Add(chkDiyTitleShow);
       diyOpts.Controls.Add(mmTip);
       diyOpts.Controls.Add(numDiyMm);
       diyEditor.Controls.Add(diyTip);
@@ -2195,18 +2290,19 @@ namespace XingYeJiLabel
       diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
       diyEditorCtl = diyEditor;
 
-      // 回填（编辑已有 DIY 预设）：含类型/字号/粗的完整 6 列
+      // 回填（编辑已有 DIY 预设）：类型/字段名/值/行尾/字号/对齐/粗/印
       diyGrid.SuspendLayout();
       if (p != null && p.diyItems != null)
         foreach (DiyRow dr in p.diyItems)
           diyGrid.Rows.Add(dr.kind == "para" ? "para" : "row",
             dr.label == null ? "" : dr.label, dr.value == null ? "" : dr.value, dr.right == null ? "" : dr.right,
-            dr.mm > 0 ? dr.mm.ToString() : "", dr.bold);
+            dr.mm > 0 ? dr.mm.ToString() : "", dr.align, dr.bold, dr.show);
       diyGrid.ResumeLayout(false);
       UpdateDiyGridHeight();
       chkDiyCenter.Checked = p != null && p.diyCenter;
       chkDiyVert.Checked = p != null && p.diyVert;
       chkDiyBold.Checked = p != null && p.diyBold;
+      chkDiyTitleShow.Checked = p == null || p.diyTitleShow;   // 新建默认开（用户通常要标题），旧数据无键=false 保持不打印
       numDiyMm.Value = p != null ? (decimal)p.diyMm : 0;
 
       // 条目编辑器跨两列铺满：此前只挂第 2 列，左侧被标签列顶出 120px 空白（用户截图反馈）
@@ -2266,14 +2362,17 @@ namespace XingYeJiLabel
             double.TryParse(Convert.ToString(row.Cells[4].Value == null ? "" : row.Cells[4].Value).Trim(), out mmd);
             if (mmd < 0) mmd = 0;
             if (mmd > 20) mmd = 20;
-            bool bd = row.Cells[5].Value is bool && (bool)row.Cells[5].Value;
-            DiyRow dr = new DiyRow { label = lb, value = vl, right = tl, kind = kd == "para" ? "para" : "row", mm = mmd, bold = bd };
+            bool bd = row.Cells[6].Value is bool && (bool)row.Cells[6].Value;
+            bool sh = !(row.Cells[7].Value is bool) || (bool)row.Cells[7].Value;   // 缺省 = 打印
+            int al = row.Cells[5].Value is int ? (int)row.Cells[5].Value : 0;
+            DiyRow dr = new DiyRow { label = lb, value = vl, right = tl, kind = kd == "para" ? "para" : "row", mm = mmd, bold = bd, show = sh, align = al };
             result.diyItems.Add(dr);
           }
           result.diyCenter = chkDiyCenter.Checked;
           result.diyVert = chkDiyVert.Checked;
           result.diyBold = chkDiyBold.Checked;
           result.diyMm = (double)numDiyMm.Value;
+          result.diyTitleShow = chkDiyTitleShow.Checked;
         }
         this.DialogResult = DialogResult.OK;
         this.Close();
@@ -2390,7 +2489,7 @@ namespace XingYeJiLabel
       ShowRow(storageLbl, storage, storageBar, !diy);
       ShowRow(qtyLbl, qty, !diy);
       diyEditorCtl.Visible = diy;
-      if (diy && diyGrid.Rows.Count == 0) { diyGrid.Rows.Add("row", "", "", "", "", false); UpdateDiyGridHeight(); }
+      if (diy && diyGrid.Rows.Count == 0) { diyGrid.Rows.Add("row", "", "", "", "", 0, false, true); UpdateDiyGridHeight(); }
       // 宽度与各类型新增界面同步：prod 520 / open 560 / diy 700（编辑态切换类型即时跟手）
       ClientSize = new Size(diy ? 700 : (open ? 560 : 520), ClientSize.Height);
       RecalcAutoExpiry();

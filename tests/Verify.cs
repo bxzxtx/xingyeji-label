@@ -642,12 +642,29 @@ internal static class Verify
       logicCs.IndexOf("p.diyVert = edited.diyVert;") >= 0 &&
       logicCs.IndexOf("p.diyBold = edited.diyBold;") >= 0 &&
       logicCs.IndexOf("p.diyMm = edited.diyMm;") >= 0, "edit preset diy copyback");
-    Check("DIY 对话框单条目排版（字号mm/粗）+ 条目预置库 chips（每组一行，源码级）",
-      logicCs.IndexOf("cMm.HeaderText = \"字号mm\"") >= 0 &&
-      logicCs.IndexOf("cBold.HeaderText = \"粗\"") >= 0 &&
-      logicCs.IndexOf("mm = mmd, bold = bd") >= 0 &&
+    Check("DIY 对话框单条目排版（字号 spinner/对齐/粗/印）+ 条目预置库 chips（每组一行，源码级）",
+      logicCs.IndexOf("DiySpinnerColumn cMm2 = new DiySpinnerColumn();") >= 0 &&
+      logicCs.IndexOf("cBold2.HeaderText = \"粗\"") >= 0 &&
+      logicCs.IndexOf("cShow2.HeaderText = \"印\"") >= 0 &&
+      logicCs.IndexOf("cPlus2.Name = \"plus\"") >= 0 &&
+      logicCs.IndexOf("mm = mmd, bold = bd, show = sh, align = al") >= 0 &&
       logicCs.IndexOf("Action<FlowLayoutPanel, string, string, string> mkChip") >= 0 &&
-      logicCs.IndexOf("mkChip(fl, \"生产日期\", \"\", \"\")") >= 0, "dialog diy mm bold chips");
+      logicCs.IndexOf("mkChip(fl, \"生产日期\", \"\", \"\")") >= 0 &&
+      logicCs.IndexOf("mkChip(fl, \"今天(自动)\", \"{today}\", \"\")") >= 0, "dialog diy mm bold chips");
+    // DIY 条目结构化升级：日期代号 {today}/{today+N}（编辑区显示代号、打印解析）、
+    // 条目「印」显隐、每条对齐、字号 spinner、DIY 标题打印开关、旧数据兼容默认值
+    Check("DIY 条目升级：日期代号/显隐/对齐/spinner/标题开关（源码级）",
+      engCs2.IndexOf("internal static string ExpandDiyTokens(string text, string sep)") >= 0 &&
+      engCs2.IndexOf("if (!r.show) continue;") >= 0 &&
+      engCs2.IndexOf("if (f.diyTitleShow && title.Length > 0)") >= 0 &&
+      modelCs2.IndexOf("public bool show = true;") >= 0 &&
+      modelCs2.IndexOf("public int align = 0;") >= 0 &&
+      modelCs2.IndexOf("public bool diyTitleShow = false;") >= 0 &&
+      mainCs.IndexOf("new DiySpinnerColumn { Name = \"Mm\"") >= 0 &&
+      mainCs.IndexOf("InsertDiyTokenMenu(dgvDiy, e.RowIndex);") >= 0 &&
+      logicCs.IndexOf("private void InsertDiyTokenMenu(DataGridView grid, int rowIndex)") >= 0 &&
+      mainCs.IndexOf("AddDiyTokenRow(\"到期：\", \"{today+7}\")") >= 0 &&   // 调用在主窗按钮菜单（MainForm.cs）
+      storeCs.IndexOf("r.show = Json.Bool(Json.Get(it, \"show\"), true)") >= 0, "diy structured upgrade");
     Check("DIY 值格类型化：日期双击选/保质期数字+单位/储存下拉/到期自动计算（源码级）",
       logicCs.IndexOf("static string DiyValueType(string label)") >= 0 &&
       logicCs.IndexOf("DateUtil.AddSpan(baseDate, n, u)") >= 0 &&
@@ -784,9 +801,9 @@ internal static class Verify
       logicCs.IndexOf("MinimumSize = new Size(700, 560)") < 0 &&
       // 开封长标签通过括号/斜杠换行显示
       logicCs.IndexOf("SetLabelText(origLbl, open ? \"原始生产日期/原始保质期\" : \"原始生产日期\");") >= 0 &&
-      // 条目网格列宽：类型列 66（52 在 125% 下「段落」→「段...」）、字号列 64
+      // 条目网格列宽：类型列 66（52 在 125% 下「段落」→「段...」）、字号列改窄 spinner 46
       logicCs.IndexOf("cKind.HeaderText = \"类型\"; cKind.Width = 66;") >= 0 &&
-      logicCs.IndexOf("cMm.Width = 64;") >= 0, "screenshot fixes");
+      logicCs.IndexOf("DiySpinnerColumn cMm2 = new DiySpinnerColumn();") >= 0, "screenshot fixes");
     Check("表单标签左对齐紧凑：取消两端对齐 + 主标题列宽 + 括号换行与表单垂直居中（源码级）",
       logicCs.IndexOf("TextAlign = ContentAlignment.MiddleLeft; }") >= 0 &&
       logicCs.IndexOf("public static int CompactWidth(IEnumerable<FormLabel> labels, int maxCap)") >= 0 &&

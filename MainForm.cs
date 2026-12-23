@@ -62,6 +62,7 @@ namespace XingYeJiLabel
     private TextBox txtName, txtModel, txtSpec, txtPrice, txtDate, txtNote;
     private CheckBox cbShowModel, cbShowSpec, cbShowNote, cbShowPrice, cbShowDate, cbFreeBorder;
     private TextBox txtDiyTitle;
+    private CheckBox chkDiyTitleShow;   // DIY 标题打印开关（标题仍用于列表识别）
     private DataGridView dgvDiy;
 
     // 排版页
@@ -895,8 +896,15 @@ namespace XingYeJiLabel
       panelDiy = new Panel();
       panelDiy.Dock = DockStyle.Top;
       panelDiy.Height = 260;
-      Label diyTitleLbl = new Label { Text = "DIY 标题", Dock = DockStyle.Top, Height = 20, TextAlign = ContentAlignment.MiddleLeft };
-      txtDiyTitle = Tb(); txtDiyTitle.Dock = DockStyle.Top;
+      // DIY 标题行：标题仍用于预设列表识别，「印」= 打印时是否显示标题（默认开 = 旧行为）
+      FlowLayoutPanel diyTitleRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0), Padding = new Padding(0, 2, 0, 2) };
+      Label diyTitleLbl = new Label { Text = "DIY 标题", AutoSize = true, TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(1, 5, 4, 0) };
+      txtDiyTitle = Tb(); txtDiyTitle.Width = 180; txtDiyTitle.Margin = new Padding(1, 3, 6, 0);
+      chkDiyTitleShow = new CheckBox { Text = "打印标题", AutoSize = true, Margin = new Padding(1, 5, 0, 0), Checked = true };
+      chkDiyTitleShow.CheckedChanged += delegate { if (!updating) { CollectEditor(); RefreshPreview(); Save(); } };
+      diyTitleRow.Controls.Add(diyTitleLbl);
+      diyTitleRow.Controls.Add(txtDiyTitle);
+      diyTitleRow.Controls.Add(chkDiyTitleShow);
       dgvDiy = Grid();
       dgvDiy.Dock = DockStyle.Fill;
       dgvDiy.SelectionMode = DataGridViewSelectionMode.CellSelect;
@@ -907,7 +915,7 @@ namespace XingYeJiLabel
       kindTbl.Columns.Add("val", typeof(string));
       kindTbl.Rows.Add("行", "row");
       kindTbl.Rows.Add("段落", "para");
-      dgvDiy.Columns.Add(new DataGridViewComboBoxColumn { Name = "Kind", HeaderText = "类型", Width = 70, DataSource = kindTbl, DisplayMember = "cn", ValueMember = "val", FlatStyle = FlatStyle.Popup });
+      dgvDiy.Columns.Add(new DataGridViewComboBoxColumn { Name = "Kind", HeaderText = "类型", Width = 62, DataSource = kindTbl, DisplayMember = "cn", ValueMember = "val", FlatStyle = FlatStyle.Popup });
       // 类型下拉弹出列表自绘：DataGridViewComboBox 的 Popup/Flat 弹出列表在 Win7 上
       // 未悬停项会被渲染成黑块（用户实测：鼠标一移出就全黑、「行」字不可见）。接管编辑控件
       // 的 DrawItem：常规项白底深字、悬停/选中项 Highlight 蓝底白字，主题内自绘可控。
@@ -919,15 +927,20 @@ namespace XingYeJiLabel
         cb.DrawItem -= DrawKindComboItem;   // 每次进入编辑都会触发本事件，防重复挂接
         cb.DrawItem += DrawKindComboItem;
       };
-      dgvDiy.Columns.Add(new DataGridViewTextBoxColumn { Name = "Label", HeaderText = "字段名", Width = 100 });
-      dgvDiy.Columns.Add(new DataGridViewTextBoxColumn { Name = "Value", HeaderText = "内容", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
-      dgvDiy.Columns.Add(new DataGridViewTextBoxColumn { Name = "Right", HeaderText = "行尾", Width = 80 });
-      dgvDiy.Columns.Add(new DataGridViewTextBoxColumn { Name = "Mm", HeaderText = "字号mm", Width = 68 });
-      dgvDiy.Columns.Add(new DataGridViewCheckBoxColumn { Name = "Bold", HeaderText = "粗", Width = 38 });
+      dgvDiy.Columns.Add(new DataGridViewTextBoxColumn { Name = "Label", HeaderText = "字段名", Width = 72 });
+      dgvDiy.Columns.Add(new DataGridViewTextBoxColumn { Name = "Value", HeaderText = "内容（可含 {today} 日期代号）", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
+      dgvDiy.Columns.Add(new DataGridViewTextBoxColumn { Name = "Right", HeaderText = "行尾", Width = 44 });
+      dgvDiy.Columns.Add(new DiySpinnerColumn { Name = "Mm", HeaderText = "字号", Width = 46 });
+      dgvDiy.Columns.Add(new DataGridViewComboBoxColumn { Name = "Align", HeaderText = "对齐", Width = 50, DataSource = AlignTable(), DisplayMember = "cn", ValueMember = "val", FlatStyle = FlatStyle.Popup });
+      dgvDiy.Columns.Add(new DataGridViewCheckBoxColumn { Name = "Bold", HeaderText = "粗", Width = 26 });
+      dgvDiy.Columns.Add(new DataGridViewCheckBoxColumn { Name = "Show", HeaderText = "印", Width = 26 });
       dgvDiy.Columns.Add(new DataGridViewTextBoxColumn { Name = "Id", HeaderText = "id", Visible = false });
+      // 「＋」按钮列：往该条目内容末尾插入日期代号（{today}/{today+N}），打印时解析成实际日期
+      DataGridViewButtonColumn cDiyPlus = new DataGridViewButtonColumn { Name = "DiyPlus", HeaderText = "＋", Text = "＋", UseColumnTextForButtonValue = true, Width = 26, FlatStyle = FlatStyle.Popup };
       // 行尾 ↑↓ 按钮：每条 DIY 条目可直接调整顺序（此前只能靠底部「上移/下移」先选中再点）
-      DataGridViewButtonColumn cDiyUp = new DataGridViewButtonColumn { Name = "DiyUp", HeaderText = "↑", Text = "↑", UseColumnTextForButtonValue = true, Width = 34, FlatStyle = FlatStyle.Popup };
-      DataGridViewButtonColumn cDiyDown = new DataGridViewButtonColumn { Name = "DiyDown", HeaderText = "↓", Text = "↓", UseColumnTextForButtonValue = true, Width = 34, FlatStyle = FlatStyle.Popup };
+      DataGridViewButtonColumn cDiyUp = new DataGridViewButtonColumn { Name = "DiyUp", HeaderText = "↑", Text = "↑", UseColumnTextForButtonValue = true, Width = 24, FlatStyle = FlatStyle.Popup };
+      DataGridViewButtonColumn cDiyDown = new DataGridViewButtonColumn { Name = "DiyDown", HeaderText = "↓", Text = "↓", UseColumnTextForButtonValue = true, Width = 24, FlatStyle = FlatStyle.Popup };
+      dgvDiy.Columns.Add(cDiyPlus);
       dgvDiy.Columns.Add(cDiyUp);
       dgvDiy.Columns.Add(cDiyDown);
       dgvDiy.CellValueChanged += delegate(object sender, DataGridViewCellEventArgs e)
@@ -941,18 +954,27 @@ namespace XingYeJiLabel
         string cn = dgvDiy.Columns[e.ColumnIndex].Name;
         if (cn == "DiyUp" && e.RowIndex > 0) MoveDiyAt(e.RowIndex, -1);
         else if (cn == "DiyDown" && e.RowIndex < dgvDiy.Rows.Count - 1) MoveDiyAt(e.RowIndex, 1);
+        else if (cn == "DiyPlus") InsertDiyTokenMenu(dgvDiy, e.RowIndex);
       };
+      // 添加条目改为按类型选：行（键值对）/ 段落 / 日期·今天 / 日期·N天后
+      //（日期条目值存 {today}/{today+N} 代号，打印时解析为实际日期）
+      ContextMenuStrip diyAddMenu = new ContextMenuStrip();
+      diyAddMenu.Items.Add("行（字段名：值）", null, delegate { AddDiyRow(false); });
+      diyAddMenu.Items.Add("段落（整行文字）", null, delegate { AddDiyRow(true); });
+      diyAddMenu.Items.Add(new ToolStripSeparator());
+      diyAddMenu.Items.Add("日期 · 今天", null, delegate { AddDiyTokenRow("今天：", "{today}"); });
+      diyAddMenu.Items.Add("日期 · 7天后", null, delegate { AddDiyTokenRow("到期：", "{today+7}"); });
+      Button btnAddDiy = MakeBtn("＋ 添加 ▾", 66, null);
+      btnAddDiy.Click += delegate { diyAddMenu.Show(btnAddDiy, new Point(0, btnAddDiy.Height + 2)); };
       TableLayoutPanel diyBar = MakeBtnBar(DockStyle.Bottom, 64, 3,
-        MakeBtn("+ 行", 48, delegate { AddDiyRow(false); }),
-        MakeBtn("+ 段落", 60, delegate { AddDiyRow(true); }),
-        MakeBtn("上移", 48, delegate { MoveDiy(-1); }),
-        MakeBtn("下移", 48, delegate { MoveDiy(1); }),
-        MakeBtn("删除", 48, delegate { DeleteDiy(); }),
-        MakeBtn("示例", 48, delegate { FillDiySample(); }));
+        btnAddDiy,
+        MakeBtn("上移", 44, delegate { MoveDiy(-1); }),
+        MakeBtn("下移", 44, delegate { MoveDiy(1); }),
+        MakeBtn("删除", 44, delegate { DeleteDiy(); }),
+        MakeBtn("示例", 44, delegate { FillDiySample(); }));
       panelDiy.Controls.Add(dgvDiy);
       panelDiy.Controls.Add(diyBar);
-      panelDiy.Controls.Add(txtDiyTitle);
-      panelDiy.Controls.Add(diyTitleLbl);
+      panelDiy.Controls.Add(diyTitleRow);
 
       panelFree.Controls.Add(panelDiy);
       panelFree.Controls.Add(panelClassic);
