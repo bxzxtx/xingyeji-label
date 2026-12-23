@@ -566,6 +566,21 @@ try:
     shutil.copy(svc + '.psbak37', svc)
     os.remove(svc + '.psbak37')
     restore()
+    # 38) 开封储存方式并入填写人行还原成独立行 → 断言应变红
+    e = open(eng, encoding='utf-8').read()
+    e = e.replace(': (string.IsNullOrEmpty(v.by) ? "" : v.by + " ") + v.storage', ': v.by')
+    e = e.replace('OpenKeys = { "openDate", "openShelf", "openExpiry", "origProdDate", "origShelf", "by" };',
+                  'OpenKeys = { "openDate", "openShelf", "openExpiry", "origProdDate", "origShelf", "by", "storage" };')
+    e = e.replace('OpenNames = { "开封日期", "开封保质期", "开封到期日期", "原始生产日期", "原始保质期", "填写人" };',
+                  'OpenNames = { "开封日期", "开封保质期", "开封到期日期", "原始生产日期", "原始保质期", "填写人", "储存方式" };')
+    e = e.replace('          : v.by });\n      }', '          : v.by });\n        if (!string.IsNullOrEmpty(v.storage))\n          rowList.Add(new string[] { "储存方式", v.storage });\n      }')
+    open(eng, 'w', encoding='utf-8').write(e)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case38: 期望变红但 VERIFY OK')
+    else:
+        print('case38 变红 OK (open storage merged into by row)')
+    restore()
     shutil.copy(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29', os.path.join(root, 'WheelNumeric.cs'))
     os.remove(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29')
 finally:
@@ -590,4 +605,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：37 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：38 个 case 全部证明会变红，还原后复绿')

@@ -499,6 +499,13 @@ internal static class Verify
       mainCs.IndexOf("OrderRow(openTable, 7, \"储存方式\", MakeStorageMirror(), \"storage\", true);") >= 0 &&
       engCs2.IndexOf("\"填写人\", v.by") >= 0 && engCs2.IndexOf("\"储存方式\", v.storage") >= 0 &&
       engCs2.IndexOf("tail = (open && i == count - 1)") < 0, "storage and by separate rows");
+    // 开封标签：储存方式不再单独占行、不带「储存方式」字段名，值直接缀在填写人值尾部；
+    // 生产标签保持储存方式单独一行在填写人之前（全源码仅生产分支一处该行）
+    Check("开封储存方式并入填写人行（只打印冷藏/冷冻等值，源码级）",
+      engCs2.IndexOf(": (string.IsNullOrEmpty(v.by) ? \"\" : v.by + \" \") + v.storage") >= 0 &&
+      engCs2.IndexOf("OpenKeys = { \"openDate\", \"openShelf\", \"openExpiry\", \"origProdDate\", \"origShelf\", \"by\" };") >= 0 &&
+      engCs2.IndexOf("rowList.Add(new string[] { \"储存方式\", v.storage });",
+        engCs2.IndexOf("rowList.Add(new string[] { \"储存方式\", v.storage });") + 1) < 0, "open storage merged into by row");
     Check("新增标签对话框：DIY 空白标签 + 保质期单位 + 分组（源码级）",
       logicCs.IndexOf("DIY 空白标签（自由填写）") >= 0 &&
       logicCs.IndexOf("\"天\", \"月\", \"年\"") >= 0 &&

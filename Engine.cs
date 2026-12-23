@@ -333,10 +333,11 @@ namespace XingYeJiLabel
         rowList.Add(new string[] { "开封到期日期", DateUtil.Format(v.openExpiry, L.dateSep) });
         rowList.Add(new string[] { "原始生产日期", DateUtil.Format(v.origProdDate, L.dateSep) });
         rowList.Add(new string[] { "原始保质期", v.origShelf });
-        rowList.Add(new string[] { "填写人", v.by });
-        // 填写人与储存方式各占一行（此前储存方式挤在最后一行右端）
-        if (!string.IsNullOrEmpty(v.storage))
-          rowList.Add(new string[] { "储存方式", v.storage });
+        // 开封标签：储存方式不单独占行、不显示「储存方式」字段名，直接把值（冷藏/冷冻等）
+        // 缀在填写人值尾部；储存方式留空则只打印填写人（生产标签仍是储存方式单独一行在前）
+        rowList.Add(new string[] { "填写人", string.IsNullOrEmpty(v.storage)
+          ? v.by
+          : (string.IsNullOrEmpty(v.by) ? "" : v.by + " ") + v.storage });
       }
       rowList = OrderRows(rowList, open);   // 按用户自定义顺序输出（空配置 = 默认序）
 
@@ -378,9 +379,10 @@ namespace XingYeJiLabel
     // 生产标签字段键 → 标签行首文字
     private static readonly string[] ProdKeys = { "prodDate", "shelf", "expiry", "storage", "by" };
     private static readonly string[] ProdNames = { "生产日期", "保质期", "到期日期", "储存方式", "填写人" };
-    // 开封标签字段键 → 标签行首文字
-    private static readonly string[] OpenKeys = { "openDate", "openShelf", "openExpiry", "origProdDate", "origShelf", "by", "storage" };
-    private static readonly string[] OpenNames = { "开封日期", "开封保质期", "开封到期日期", "原始生产日期", "原始保质期", "填写人", "储存方式" };
+    // 开封标签字段键 → 标签行首文字（储存方式已并入填写人行输出，不再作为独立排序字段；
+    // 旧配置里残留的 storage 键由 OrderRows 静默跳过，编辑区输入行仍在、兜底排填写人之后）
+    private static readonly string[] OpenKeys = { "openDate", "openShelf", "openExpiry", "origProdDate", "origShelf", "by" };
+    private static readonly string[] OpenNames = { "开封日期", "开封保质期", "开封到期日期", "原始生产日期", "原始保质期", "填写人" };
 
     // 按配置顺序输出字段行；配置缺失/无效的字段自动排在末尾（不会丢行）
     private static List<string[]> OrderRows(List<string[]> rowList, bool open)
