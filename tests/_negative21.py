@@ -566,14 +566,16 @@ try:
     shutil.copy(svc + '.psbak37', svc)
     os.remove(svc + '.psbak37')
     restore()
-    # 38) 开封储存方式并入填写人行还原成独立行 → 断言应变红
+    # 38) 开封储存方式右对齐贴填写人行尾还原成独立行 → 断言应变红
     e = open(eng, encoding='utf-8').read()
-    e = e.replace(': (string.IsNullOrEmpty(v.by) ? "" : v.by + " ") + v.storage', ': v.by')
+    e = e.replace('rowList.Add(new string[] { "填写人", v.by, string.IsNullOrEmpty(v.storage) ? "" : v.storage });',
+                  'rowList.Add(new string[] { "填写人", v.by });\n        if (!string.IsNullOrEmpty(v.storage))\n          rowList.Add(new string[] { "储存方式", v.storage });')
+    e = e.replace('string right = rowList[i].Length > 2 && !string.IsNullOrEmpty(rowList[i][2]) ? rowList[i][2] : null;',
+                  'string right = null; // negative38: no right-aligned tail')
     e = e.replace('OpenKeys = { "openDate", "openShelf", "openExpiry", "origProdDate", "origShelf", "by" };',
                   'OpenKeys = { "openDate", "openShelf", "openExpiry", "origProdDate", "origShelf", "by", "storage" };')
     e = e.replace('OpenNames = { "开封日期", "开封保质期", "开封到期日期", "原始生产日期", "原始保质期", "填写人" };',
                   'OpenNames = { "开封日期", "开封保质期", "开封到期日期", "原始生产日期", "原始保质期", "填写人", "储存方式" };')
-    e = e.replace('          : v.by });\n      }', '          : v.by });\n        if (!string.IsNullOrEmpty(v.storage))\n          rowList.Add(new string[] { "储存方式", v.storage });\n      }')
     open(eng, 'w', encoding='utf-8').write(e)
     out = run_verify()
     if 'VERIFY OK' in out:

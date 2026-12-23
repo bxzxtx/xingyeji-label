@@ -499,10 +499,12 @@ internal static class Verify
       mainCs.IndexOf("OrderRow(openTable, 7, \"储存方式\", MakeStorageMirror(), \"storage\", true);") >= 0 &&
       engCs2.IndexOf("\"填写人\", v.by") >= 0 && engCs2.IndexOf("\"储存方式\", v.storage") >= 0 &&
       engCs2.IndexOf("tail = (open && i == count - 1)") < 0, "storage and by separate rows");
-    // 开封标签：储存方式不再单独占行、不带「储存方式」字段名，值直接缀在填写人值尾部；
-    // 生产标签保持储存方式单独一行在填写人之前（全源码仅生产分支一处该行）
-    Check("开封储存方式并入填写人行（只打印冷藏/冷冻等值，源码级）",
-      engCs2.IndexOf(": (string.IsNullOrEmpty(v.by) ? \"\" : v.by + \" \") + v.storage") >= 0 &&
+    // 开封标签：储存方式不再单独占行、不带「储存方式」字段名，作为填写人行第三元
+    // 渲染成行尾右对齐文本（贴整行最右边）；生产标签保持储存方式单独一行在填写人之前
+    Check("开封储存方式右对齐贴填写人行尾（不带字段名，源码级）",
+      engCs2.IndexOf("rowList.Add(new string[] { \"填写人\", v.by, string.IsNullOrEmpty(v.storage) ? \"\" : v.storage });") >= 0 &&
+      engCs2.IndexOf("string right = rowList[i].Length > 2 && !string.IsNullOrEmpty(rowList[i][2]) ? rowList[i][2] : null;") >= 0 &&
+      engCs2.IndexOf("AddText(j, pad + L.indentMm + textW - rightW, top + i * rowStep, rightW, rowH, \"　\" + right,") >= 0 &&
       engCs2.IndexOf("OpenKeys = { \"openDate\", \"openShelf\", \"openExpiry\", \"origProdDate\", \"origShelf\", \"by\" };") >= 0 &&
       engCs2.IndexOf("rowList.Add(new string[] { \"储存方式\", v.storage });",
         engCs2.IndexOf("rowList.Add(new string[] { \"储存方式\", v.storage });") + 1) < 0, "open storage merged into by row");

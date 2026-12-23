@@ -333,11 +333,10 @@ namespace XingYeJiLabel
         rowList.Add(new string[] { "开封到期日期", DateUtil.Format(v.openExpiry, L.dateSep) });
         rowList.Add(new string[] { "原始生产日期", DateUtil.Format(v.origProdDate, L.dateSep) });
         rowList.Add(new string[] { "原始保质期", v.origShelf });
-        // 开封标签：储存方式不单独占行、不显示「储存方式」字段名，直接把值（冷藏/冷冻等）
-        // 缀在填写人值尾部；储存方式留空则只打印填写人（生产标签仍是储存方式单独一行在前）
-        rowList.Add(new string[] { "填写人", string.IsNullOrEmpty(v.storage)
-          ? v.by
-          : (string.IsNullOrEmpty(v.by) ? "" : v.by + " ") + v.storage });
+        // 开封标签：储存方式不单独占行、不显示「储存方式」字段名，作为填写人行的
+        // 第三元（行尾右对齐文本）贴在整行最右边；储存方式留空则只打印填写人
+        //（生产标签仍是储存方式单独一行在前）
+        rowList.Add(new string[] { "填写人", v.by, string.IsNullOrEmpty(v.storage) ? "" : v.storage });
       }
       rowList = OrderRows(rowList, open);   // 按用户自定义顺序输出（空配置 = 默认序）
 
@@ -364,10 +363,24 @@ namespace XingYeJiLabel
       {
         string label = rowList[i][0];
         string value = rowList[i][1];
+        // 第三元 = 行尾右对齐文本（开封标签储存方式）：与左段同行、贴整行最右边
+        string right = rowList[i].Length > 2 && !string.IsNullOrEmpty(rowList[i][2]) ? rowList[i][2] : null;
         string line = label + "：" + (string.IsNullOrEmpty(value) ? "" : value);
-        double size = FitSize(line, rowSize, textW / Math.Max(0.2, sx), j.fontName, rowBold);
+        double size;
+        double rightW = 0;
+        if (right != null)
+        {
+          // 左右两段同字号：按「左段+全角空格+右段」整体压缩到行宽内，右段再量宽贴右
+          string tail = "　" + right;
+          size = FitSize(line + tail, rowSize, textW / Math.Max(0.2, sx), j.fontName, rowBold);
+          rightW = GdiEngine.MeasureWidthMm(tail, j.fontName, size, rowBold) * sx;
+        }
+        else size = FitSize(line, rowSize, textW / Math.Max(0.2, sx), j.fontName, rowBold);
         AddText(j, pad + L.indentMm, top + i * rowStep, textW, rowH, line,
           size, rowBold, 0, sx, false);
+        if (right != null)
+          AddText(j, pad + L.indentMm + textW - rightW, top + i * rowStep, rightW, rowH, "　" + right,
+            size, rowBold, 0, sx, false);
       }
       return j;
     }
