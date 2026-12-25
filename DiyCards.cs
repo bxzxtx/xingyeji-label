@@ -33,24 +33,74 @@ namespace XingYeJiLabel
       Resize += delegate { LayoutCards(false, false); };
     }
 
-    // 卡片承载层同样双缓冲：↑↓ 排序/增删时整块一次重绘
+    // WS_EX_COMPOSITED：让 DIY 卡片树（含工具栏/下拉框/文本框）在窗口尺寸变化时
+    // 由系统一次性合成上屏，消除「一条条线慢慢闪动」的逐子控件重绘（用户实测）。
+    protected override CreateParams CreateParams
+    {
+      get
+      {
+        CreateParams cp = base.CreateParams;
+        cp.ExStyle |= 0x02000000;   // WS_EX_COMPOSITED
+        return cp;
+      }
+    }
+
+    // 卡片承载层同样双缓冲：↑↓ 排序/增删时整块一次重绘。
+    // 底色用浅灰：白色卡片浮在浅灰画布上，条目之间一眼可辨（用户反馈卡片易看混、误点别的条目工具）
     private class CardStack : Panel
     {
       public CardStack()
       {
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
-        BackColor = Color.White;
+        BackColor = Color.FromArgb(242, 244, 247);
       }
     }
 
     public int Count { get { return rows.Count; } }
     public List<DiyRow> Rows { get { return rows; } }
 
+    // 只读态（主窗编辑锁生效时）：隐藏每张卡片的工具栏、文本编辑器改 ReadOnly，
+    // 只呈现标签信息；解锁后恢复工具栏与边框，进入编辑模式。
+    private bool readOnly;
+    public bool ReadOnly
+    {
+      get { return readOnly; }
+      set
+      {
+        if (readOnly == value) return;
+        readOnly = value;
+        foreach (Control c in stack.Controls)
+        {
+          DiyCard card = c as DiyCard;
+          if (card != null) card.SetReadOnly(readOnly);
+        }
+        // 工具栏显隐会改变每张卡片高度：必须立即整体重排并合成重绘。
+        // 此前只切 header.Visible 不重排，解锁后 header 高度仍是 0（只看到文本框），
+        // 要等最大化触发 Resize 才把工具栏刷出来（用户实测）。
+        LayoutCards(false, true);
+      }
+    }
+
     // 绑定数据并重建卡片（编辑既有预设/草稿时用；传副本，弹窗取消不污染原数据）
     public void SetData(List<DiyRow> data)
     {
       rows = data == null ? new List<DiyRow>() : data;
       Rebuild();
+    }
+
+    // 卡片是否仍与 data 逐位对应（同一 List 且每张卡绑定的 row 对象 == 列表元素）。
+    // 外部原地改列表（示例/选中 DIY 预设：Clear+Add 换新 row 对象）会打破对应关系，
+    // 宿主据此决定要不要 SetData 重建——只比 List 引用会漏掉这类改动。
+    public bool MatchesDraft(List<DiyRow> data)
+    {
+      if (!object.ReferenceEquals(rows, data)) return false;
+      if (stack.Controls.Count != rows.Count) return false;
+      for (int i = 0; i < rows.Count; i++)
+      {
+        DiyCard c = stack.Controls[i] as DiyCard;
+        if (c == null || !object.ReferenceEquals(c.Row, rows[i])) return false;
+      }
+      return true;
     }
 
     // 导出：剔除全空条目（text/right 全空），供保存用
@@ -74,6 +124,16 @@ namespace XingYeJiLabel
       r.kind = para ? "para" : "row";
       DiyCard card = AppendCard(r);
       // 聚焦新卡片输入框，光标落在末尾，直接开打
+      if (card != null) card.FocusEditor();
+    }
+
+    // 键值对条目：同一行分别输入「字段」与「值」，打印/预览合成单行「字段：值」
+    public void AddKv()
+    {
+      DiyRow r = new DiyRow();
+      r.id = "dr_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+      r.kind = "kv";
+      DiyCard card = AppendCard(r);
       if (card != null) card.FocusEditor();
     }
 
@@ -101,6 +161,7 @@ namespace XingYeJiLabel
         return null;
       }
       DiyCard card = new DiyCard(r, this);
+      if (readOnly) card.SetReadOnly(true);
       stack.Controls.Add(card);
       LayoutCards(false, true);
       ScrollControlIntoView(card);
@@ -157,7 +218,11 @@ namespace XingYeJiLabel
       stack.SuspendLayout();
       stack.Controls.Clear();
       foreach (DiyRow r in rows)
-        stack.Controls.Add(new DiyCard(r, this));
+      {
+        DiyCard card = new DiyCard(r, this);
+        if (readOnly) card.SetReadOnly(true);   // SetData/Rebuild 重建卡片时同样保持只读态
+        stack.Controls.Add(card);
+      }
       stack.ResumeLayout(false);
       ResumeLayout(false);
       // 一次布局 + 一次合成重绘（此前 ResumeLayout(true) 先排一遍、LayoutCards 又排一遍）
@@ -193,7 +258,8 @@ namespace XingYeJiLabel
       stack.SuspendLayout();
       try
       {
-        int w = ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 8;
+        int barW = SystemInformation.VerticalScrollBarWidth;
+        int w = ClientSize.Width - barW - 8;
         if (w < 200) w = 200;
         int y = 2;
         foreach (Control c in stack.Controls)
@@ -202,17 +268,30 @@ namespace XingYeJiLabel
           if (card == null) continue;
           card.LayoutCard(w - 4);
           c.Top = y;
-          y += c.Height + 3;
+          y += c.Height + 7;   // 间距 7px：浅灰画布从缝里透出来，条目之间有明确视觉区隔
         }
-        int sh = Math.Max(y + 2, ClientSize.Height);
+        // 内容底缘不计最后一张卡后的 7px 间距：否则卡片明明放得下（底缘 ≤ 可视高）
+        // 却因为 y+2 超出 5px 而常驻一条多余的滚动条
+        int contentBottom = stack.Controls.Count > 0 ? y - 5 : y;
+        int sh = Math.Max(contentBottom, ClientSize.Height);
+        // stack 宽度永远预留垂直滚动条宽度：stack 一旦比可用宽度宽哪怕 1px，AutoScroll
+        // 会先弹横向滚动条（又吃掉 17px 高度），横/竖滚动状态互相打架，最终卡在
+        // 「条目超出可视区、却只有横向滚动条没有垂直滚动条」的坏状态
+        // （用户实测「点示例后条目超出界面，没有自动显示滚动条」）。
+        // 宽度恒定预留后卡片宽也不再随滚动条显隐变化（w 同源），最大化/还原不跳动。
+        int sw = ClientSize.Width - barW;
+        if (sw < 200) sw = 200;
         // 尺寸未变时不赋值：避免 AutoScroll 容器反复触发布局回环
-        if (stack.Width != ClientSize.Width || stack.Height != sh)
-          stack.SetBounds(0, 0, ClientSize.Width, sh);
+        if (stack.Width != sw || stack.Height != sh)
+          stack.SetBounds(0, 0, sw, sh);
       }
       finally
       {
         stack.ResumeLayout(false);
-        ResumeLayout(false);
+        // ResumeLayout(true)（而不是 false）：改 stack 尺寸发生在 SuspendLayout 期间，
+        // false 不触发收尾布局，AutoScroll 的滚动条显隐就不重算——内容已超高却不出
+        // 滚动条（用户实测「条目超出界面，没有自动显示滚动条」的另一半根因）
+        ResumeLayout(true);
       }
       RestoreScroll(sp, revealActive);
       if (repaint) { Invalidate(true); Update(); }
@@ -225,34 +304,52 @@ namespace XingYeJiLabel
     private static readonly Regex RxToday = new Regex(@"\{today(?:[+-]\d{1,3})?\}");
     private static readonly Color TokenColor = Color.FromArgb(0, 102, 180);
     private static readonly Color TextColor = Color.FromArgb(40, 40, 40);
+    private static readonly Color CardBorder = Color.FromArgb(203, 210, 219);   // 卡片描边（浅灰蓝）
 
     public DiyRow Row { get; private set; }
     private DiyCards owner;
     private FlowLayoutPanel header;
-    private RichTextBox ed;        // 主文本
+    private RichTextBox ed;        // 主文本（kv 时作「值」输入框）
+    private RichTextBox edKey;     // kv 时的「字段」输入框
+    private Panel kvPanel;         // kv 单行容器：字段 + ： + 值
+    private Label kvColon;
     private RichTextBox edTail;    // 行尾
     private Panel tailPanel;
-    private ComboBox cmbAlign;
+    private ComboBox cmbAlign, cmbFont;
     private WheelNumeric numMm;
     private CheckBox chkBold, chkShow;
     private Button btnTail;
     private RichTextBox lastFocus; // 最近聚焦的编辑器：＋日期插到它的光标处
     private bool busy;             // 着色/回填防递归
+    private int headerW = -1;      // 工具栏高度缓存：宽度/显隐未变时跳过 400px 实排往返
+    private bool headerVis = true;
+    private int headerH;
 
     public DiyCard(DiyRow row, DiyCards owner)
     {
       this.owner = owner;
       this.Row = row;
       BackColor = Color.White;
+      // 卡片描边：每张卡片一条浅色边界线 + 工具栏浅色条，条目之间做出明确视觉区隔——
+      // 此前相邻卡片都是白底无缝拼接，「想点第一张卡的工具、点到第二张卡上」（用户实测视觉疲劳）
+      SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
+      Paint += delegate(object s, PaintEventArgs e)
+      {
+        using (Pen pen = new Pen(CardBorder))
+          e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+      };
 
       // ---- 工具栏：徽标 / 字号 / 粗 / 对齐 / 印 / ↑ ↓ × / ＋日期 / ＋行尾 ----
       // AutoSize 必须关：AutoSize 容器的 GetPreferredSize 不按父容器宽度换行（实测返回单行 381px），
       // 会一直保持一行宽、超出卡片宽度的按钮全部被裁掉（用户实测「好多东西不见了」）。
       // 改为宽度由 LayoutCard 指定、行数由 MeasureHeaderHeight 手工测量。
       header = new FlowLayoutPanel { WrapContents = true, AutoSize = false, Margin = new Padding(0), Padding = new Padding(0) };
+      // 工具栏浅色条：与下方白底文本区形成两条清晰的功能带，鼠标落点不易窜到相邻卡片。
+      // 219,231,244：240,244,250 太浅与白底拉不开（用户实测「不醒目」），加深一档
+      header.BackColor = Color.FromArgb(219, 231, 244);
       Label badge = new Label
       {
-        Text = row.kind == "para" ? "段落" : "行",
+        Text = row.kind == "para" ? "段落" : (row.kind == "kv" ? "键值" : "行"),
         AutoSize = true,
         BackColor = Color.FromArgb(232, 240, 254),
         ForeColor = Color.FromArgb(0, 102, 180),
@@ -261,8 +358,25 @@ namespace XingYeJiLabel
       };
       header.Controls.Add(badge);
 
-      numMm = new WheelNumeric { Minimum = 0, Maximum = 20, DecimalPlaces = 1, Increment = 0.5M, Value = (decimal)(row.mm > 0 ? row.mm : 0), Width = 40, Margin = new Padding(0, 2, 2, 0) };
       ToolTip tip = new ToolTip();
+      // 条目字体下拉：与排版页共用 FontCatalog（含「华文行楷」手写体）；「默认字体」= 用排版页全局字体
+      cmbFont = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 106, Margin = new Padding(2, 2, 2, 0) };
+      cmbFont.Items.Add("默认字体");
+      cmbFont.Items.AddRange(FontCatalog.All);
+      int fi = string.IsNullOrEmpty(row.font) ? 0 : cmbFont.Items.IndexOf(row.font);
+      if (fi < 0) { cmbFont.Items.Add(row.font); fi = cmbFont.Items.Count - 1; }  // 兼容旧数据/手填字体
+      cmbFont.SelectedIndex = fi;
+      tip.SetToolTip(cmbFont, "条目字体（默认字体 = 用排版页全局字体；字库含「华文行楷」手写体）");
+      cmbFont.SelectedIndexChanged += delegate
+      {
+        Row.font = cmbFont.SelectedIndex == 0 ? "" : (string)cmbFont.SelectedItem;
+        ApplyEditorFont();
+        owner.NotifyChanged();
+      };
+      header.Controls.Add(cmbFont);
+
+      // 56px：40px 时「0.0」被上下调节按钮压住显示不全（用户截图实测）
+      numMm = new WheelNumeric { Minimum = 0, Maximum = 20, DecimalPlaces = 1, Increment = 0.5M, Value = (decimal)(row.mm > 0 ? row.mm : 0), Width = 56, Margin = new Padding(0, 2, 2, 0) };
       tip.SetToolTip(numMm, "字号 mm，0 = 跟随全局字号");
       numMm.ValueChanged += delegate { Row.mm = (double)numMm.Value; owner.NotifyChanged(); };
       header.Controls.Add(numMm);
@@ -271,9 +385,11 @@ namespace XingYeJiLabel
       chkBold.CheckedChanged += delegate { Row.bold = chkBold.Checked; owner.NotifyChanged(); };
       header.Controls.Add(chkBold);
 
-      cmbAlign = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 46, Margin = new Padding(2, 2, 2, 0) };
-      cmbAlign.Items.AddRange(new object[] { "跟随", "居中", "右" });
+      // 78px：60px 时「默认对齐」被裁成「默认对」（用户截图实测）
+      cmbAlign = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 78, Margin = new Padding(2, 2, 2, 0) };
+      cmbAlign.Items.AddRange(new object[] { "默认对齐", "居中", "右" });
       cmbAlign.SelectedIndex = row.align < 0 || row.align > 2 ? 0 : row.align;
+      tip.SetToolTip(cmbAlign, "默认对齐 = 按全局「水平居中」设置；居中 / 右 = 本条单独指定");
       cmbAlign.SelectedIndexChanged += delegate { Row.align = cmbAlign.SelectedIndex; owner.NotifyChanged(); };
       header.Controls.Add(cmbAlign);
 
@@ -283,9 +399,6 @@ namespace XingYeJiLabel
       header.Controls.Add(chkShow);
 
       Font small = new Font("Microsoft YaHei UI", 8.5F);
-      header.Controls.Add(IconBtn("↑", small, delegate { owner.MoveCard(this, -1); }));
-      header.Controls.Add(IconBtn("↓", small, delegate { owner.MoveCard(this, 1); }));
-      header.Controls.Add(IconBtn("×", small, delegate { owner.RemoveCard(this); }));
 
       Button btnDate = new Button { Text = "＋日期", Width = 48, Height = 23, FlatStyle = FlatStyle.Popup, Margin = new Padding(3, 2, 2, 0), Font = small, Tag = "ui" };
       tip.SetToolTip(btnDate, "在文本光标处插入日期代号（{today}/{today+N}），打印时解析为实际日期");
@@ -299,6 +412,12 @@ namespace XingYeJiLabel
         btnTail.Click += delegate { ToggleTail(); };
         header.Controls.Add(btnTail);
       }
+
+      // ↑↓× 排到最末：高频的文字设置（字体/字号/粗/对齐/印）在左，低频的排序删除在右，
+      // 减少误点排序删除按钮（用户实测容易点错）
+      header.Controls.Add(IconBtn("↑", small, delegate { owner.MoveCard(this, -1); }));
+      header.Controls.Add(IconBtn("↓", small, delegate { owner.MoveCard(this, 1); }));
+      header.Controls.Add(IconBtn("×", small, delegate { owner.RemoveCard(this); }));
 
       Controls.Add(header);
 
@@ -315,7 +434,27 @@ namespace XingYeJiLabel
       if (row.kind != "para") ed.Height = ed.Font.Height + 9;
       HookEditor(ed);
       ed.GotFocus += delegate { lastFocus = ed; };
-      Controls.Add(ed);
+      if (row.kind == "kv")
+      {
+        // 键值对：字段与值同排一行，输入内容合成单行「字段：值」（行改为单行，内容为一行）
+        kvPanel = new Panel { BackColor = Color.White };
+        edKey = new RichTextBox
+        {
+          BorderStyle = BorderStyle.FixedSingle,
+          Font = new Font("Microsoft YaHei UI", 10F),
+          Multiline = false, WordWrap = false,
+          BackColor = Color.White,
+          Left = 0, Top = 1, Width = 100, Height = ed.Height - 2
+        };
+        kvColon = new Label { Text = "：", AutoSize = true, Left = 104, Top = 2, ForeColor = Color.DimGray };
+        HookEditor(edKey);
+        edKey.GotFocus += delegate { lastFocus = edKey; };
+        kvPanel.Controls.Add(edKey);
+        kvPanel.Controls.Add(kvColon);
+        kvPanel.Controls.Add(ed);
+        Controls.Add(kvPanel);
+      }
+      else Controls.Add(ed);
 
       // ---- 行尾编辑器（默认隐藏）----
       tailPanel = new Panel { BackColor = Color.FromArgb(247, 247, 247), Visible = false };
@@ -338,7 +477,21 @@ namespace XingYeJiLabel
 
       // 回填（busy 防递归：TextChanged 写回同值无害，但触发 Changed 会打扰宿主）
       busy = true;
-      ed.Text = row.text == null ? "" : row.text;
+      if (row.kind == "kv")
+      {
+        // 兼容旧数据/外部 JSON：只有 text 时按首个冒号拆回字段与值，避免双框空白
+        if (string.IsNullOrEmpty(row.label) && string.IsNullOrEmpty(row.value) && !string.IsNullOrEmpty(row.text))
+        {
+          int cp = row.text.IndexOf('：');
+          if (cp < 0) cp = row.text.IndexOf(':');
+          if (cp >= 0) { row.label = row.text.Substring(0, cp); row.value = row.text.Substring(cp + 1); }
+          else row.value = row.text;
+        }
+        edKey.Text = row.label == null ? "" : row.label;
+        ed.Text = row.value == null ? "" : row.value;
+        Recolor(edKey);
+      }
+      else ed.Text = row.text == null ? "" : row.text;
       edTail.Text = row.right == null ? "" : row.right;
       Recolor(ed);
       Recolor(edTail);
@@ -347,6 +500,30 @@ namespace XingYeJiLabel
       bool tailOn = row.rightOn || HasTail(row);
       tailPanel.Visible = tailOn;
       if (btnTail != null) btnTail.Text = tailOn ? "移除行尾" : "＋行尾";
+      if (!string.IsNullOrEmpty(row.font)) ApplyEditorFont();
+    }
+
+    // 按条目字体同步编辑区预览（所见即所得）：空 = 跟随默认 UI 字体；
+    // 打印时由 Engine.BuildDiy/BuildFree 用同一 Row.font 覆盖 j.fontName。
+    private void ApplyEditorFont()
+    {
+      string fam = string.IsNullOrEmpty(Row.font) ? "Microsoft YaHei UI" : Row.font;
+      ApplyBoxFont(ed, fam);
+      if (edKey != null) ApplyBoxFont(edKey, fam);
+      ApplyBoxFont(edTail, fam);
+      if (edKey != null) Recolor(edKey);
+      Recolor(ed);
+      Recolor(edTail);
+      if (Row.kind == "para") { GrowEditor(); owner.LayoutCards(); }
+    }
+
+    private static void ApplyBoxFont(RichTextBox box, string family)
+    {
+      Font f = null;
+      try { f = new Font(family, 10F); } catch { f = new Font("Microsoft YaHei UI", 10F); }
+      Font old = box.Font;
+      box.Font = f;
+      if (old != null) old.Dispose();
     }
 
     private static bool HasTail(DiyRow r) { return r.right != null && r.right.Trim().Length > 0; }
@@ -360,8 +537,27 @@ namespace XingYeJiLabel
 
     public void FocusEditor()
     {
-      ed.SelectionStart = ed.TextLength;
-      ed.Focus();
+      RichTextBox focus = edKey != null ? edKey : ed;   // 键值对先聚焦「字段」输入框
+      focus.SelectionStart = focus.TextLength;
+      focus.Focus();
+    }
+
+    // 只读显示：工具栏隐藏、文本只读无边框（像纯信息展示）；解锁后恢复可编辑
+    internal void SetReadOnly(bool on)
+    {
+      header.Visible = !on;
+      ed.ReadOnly = on;
+      ed.BorderStyle = on ? BorderStyle.None : BorderStyle.FixedSingle;
+      ed.BackColor = Color.White;
+      if (edKey != null)
+      {
+        edKey.ReadOnly = on;
+        edKey.BorderStyle = on ? BorderStyle.None : BorderStyle.FixedSingle;
+      }
+      if (kvColon != null) kvColon.ForeColor = on ? Color.FromArgb(40, 40, 40) : Color.DimGray;
+      edTail.ReadOnly = on;
+      edTail.BorderStyle = on ? BorderStyle.None : BorderStyle.FixedSingle;
+      tailPanel.BackColor = on ? Color.White : Color.FromArgb(247, 247, 247);
     }
 
     // 挂接文本编辑器：实时写回绑定行 + 代号高亮 + 段落自动增高
@@ -371,7 +567,11 @@ namespace XingYeJiLabel
       {
         if (busy) return;
         busy = true;
-        if (box == ed) Row.text = box.Text; else Row.right = box.Text;
+        if (box == edKey) Row.label = box.Text;
+        else if (box == ed && Row.kind == "kv") Row.value = box.Text;
+        else if (box == ed) Row.text = box.Text;
+        else Row.right = box.Text;
+        if (Row.kind == "kv") Row.SyncKvText();
         Recolor(box);
         if (box == ed && Row.kind == "para") GrowEditor();
         busy = false;
@@ -420,12 +620,24 @@ namespace XingYeJiLabel
       owner.NotifyChanged();
     }
 
-    // 段落自动增高：按末字符的绘制位置 + 行高估算实际占高，2 行起步
+    // 段落自动增高：按末字符的绘制位置 + 行高估算实际占高，2 行起步。
+    // 宽度太窄（<60px，多半是构造后尚未排版）时测量会折出夸张行数 → 巨大空白编辑框，
+    // 此时直接取 2 行最小高度，等 LayoutCard 给足真实宽度后再重算。
     private void GrowEditor()
     {
       int lineH = ed.Font.Height;
-      int h = ed.GetPositionFromCharIndex(Math.Max(0, ed.TextLength - 1)).Y + lineH + 8;
-      if (h < lineH * 2 + 8) h = lineH * 2 + 8;
+      int h;
+      if (ed.Width < 60)
+      {
+        h = lineH * 2 + 8;
+      }
+      else
+      {
+        h = ed.GetPositionFromCharIndex(Math.Max(0, ed.TextLength - 1)).Y + lineH + 8;
+        if (h < lineH * 2 + 8) h = lineH * 2 + 8;
+        // 折行估算的硬上限：测量异常时最多 40 行，防止把编辑区撑成整屏空白
+        if (h > lineH * 40 + 8) h = lineH * 40 + 8;
+      }
       if (ed.Height != h) ed.Height = h;
     }
 
@@ -448,32 +660,71 @@ namespace XingYeJiLabel
       box.SelectionColor = TextColor;
     }
 
-    // 卡片布局：工具栏（可换行）在上，主文本 + 可选行尾同行；高度按内容
+    // 卡片布局：工具栏（可换行）在上，主文本 + 可选行尾同行；高度按内容。
+    // 子控件整体内缩 1px 给描边留线，否则编辑器/工具栏会压住边线（描边只画一半）
     internal void LayoutCard(int w)
     {
-      Width = w;   // 卡片自身宽度必须跟随容器：漏设则保持默认 200px，超宽的工具栏/编辑框全被裁掉
-      // 工具栏高度不能用 GetPreferredSize 预测：它对「给定宽度下换行需要多高」的预测
-      // 与引擎实排对不上（两个方向都偏过：预测 54/实排 28、预测 2 行/实排 1 行）。
-      // 改为先给足高度让 FlowLayoutPanel 真实排版，再按子控件实际底缘收高——与引擎零误差。
-      header.SetBounds(0, 0, w, 400);
-      header.PerformLayout();
-      int hh = 0;
-      foreach (Control c in header.Controls)
-        if (c.Visible && c.Bottom + c.Margin.Bottom > hh) hh = c.Bottom + c.Margin.Bottom;
-      if (hh < 24) hh = 24;
-      header.SetBounds(0, 0, w, hh + header.Padding.Bottom);
-      int tailH = 24;
-      bool tailOn = tailPanel.Visible;
-      int tailW = tailOn ? Math.Min(170, Math.Max(120, w / 3)) : 0;
-      int eh = ed.Height;
-      int h = Math.Max(eh, tailOn ? tailH : 0);
-      ed.SetBounds(0, hh + header.Padding.Bottom + 1, w - (tailW > 0 ? tailW + 4 : 0), eh);
-      if (tailOn)
+      SuspendLayout();
+      try
       {
-        tailPanel.SetBounds(w - tailW, hh + header.Padding.Bottom + 1, tailW, tailH);
-        edTail.Width = tailW - 44;
+        Width = w;   // 卡片自身宽度必须跟随容器：漏设则保持默认 200px，超宽的工具栏/编辑框全被裁掉
+        int iw = w - 2;
+        // 工具栏高度不能用 GetPreferredSize 预测：它对「给定宽度下换行需要多高」的预测
+        // 与引擎实排对不上（两个方向都偏过：预测 54/实排 28、预测 2 行/实排 1 行）。
+        // 改为先给足高度让 FlowLayoutPanel 真实排版，再按子控件实际底缘收高——与引擎零误差。
+        // 仅在宽度/显隐变化时重测：最大化/还原时宽度常不变，跳过 400px 高→收高的往返，
+        // 消除逐卡重排与「一条条线慢慢闪动」（用户实测）。
+        if (headerW != iw || headerVis != header.Visible)
+        {
+          headerW = iw;
+          headerVis = header.Visible;
+          headerH = 0;
+          // 关键：此处绝不能 SuspendLayout——挂起状态下 PerformLayout 是空操作，
+          // 读到的是子控件上一次排版的旧位置。运行中新加的卡片（chips/＋键值对/＋段落）
+          // 的 header 还停留在默认 200px 宽的 3~4 行旧排布 → headerH 被缓存成 ~102px，
+          // 工具栏按钮下方出现 ~75px 空白（用户实测截图）；构造期卡片因 Show 布局风暴
+          // 恰好重排过才侥幸正确。测量期间卡片自身 SuspendLayout + 双缓冲，不会闪。
+          header.SetBounds(1, 1, iw, 400);
+          header.PerformLayout();
+          int hh = 0;
+          if (header.Visible)
+          {
+            foreach (Control c in header.Controls)
+              if (c.Visible && c.Bottom + c.Margin.Bottom > hh) hh = c.Bottom + c.Margin.Bottom;
+            if (hh < 24) hh = 24;
+          }
+          headerH = hh + header.Padding.Bottom;
+          header.SetBounds(1, 1, iw, headerH);
+        }
+        int tailH = 24;
+        bool tailOn = tailPanel.Visible;
+        int tailW = tailOn ? Math.Min(170, Math.Max(120, iw / 3)) : 0;
+        int edW = iw - (tailW > 0 ? tailW + 4 : 0);
+        // 段落高度必须按「当前真实宽度」重算：构造/输入时容器可能还是窄宽度（RichTextBox
+        // 默认 100px），GrowEditor 按窄宽度折行测出巨大的高度；LayoutCard 若只沿用旧高度，
+        // 卡片会带一大截空白编辑区（用户实测「最大化后 diy 区大片空白」，宽窄切换后不消失）。
+        if (Row.kind != "kv" && ed.Width != edW) ed.Width = edW;
+        if (Row.kind == "para") GrowEditor();
+        int eh = ed.Height;
+        int h = Math.Max(eh, tailOn ? tailH : 0);
+        int contentTop = headerH + 2;   // 1px 描边 + 1px 与工具栏的间隔
+        if (Row.kind == "kv")
+        {
+          // 键值对：字段 + 冒号 + 值同排单行，输入内容合成单行「字段：值」
+          kvPanel.SetBounds(1, contentTop, edW, eh);
+          edKey.SetBounds(0, 1, 100, eh - 2);
+          kvColon.Left = 104;
+          ed.SetBounds(128, 1, Math.Max(40, edW - 128), eh - 2);
+        }
+        else ed.SetBounds(1, contentTop, edW, eh);
+        if (tailOn)
+        {
+          tailPanel.SetBounds(1 + iw - tailW, contentTop, tailW, tailH);
+          edTail.Width = tailW - 44;
+        }
+        Height = contentTop + h + 2;
       }
-      Height = hh + header.Padding.Bottom + 1 + h + 2;
+      finally { ResumeLayout(false); }
     }
   }
 }

@@ -96,6 +96,9 @@ namespace XingYeJiLabel
       d.activePresetId = Json.Str(Json.Get(raw, "activePresetId"));
       d.mode = Json.Str(Json.Get(raw, "mode"));
       d.presetFirstRun = Json.Bool(Json.Get(raw, "presetFirstRun"), true);
+      // 授权字段（写出靠 Json.Stringify 反射，读取必须显式补）
+      d.licCode = Json.Str(Json.Get(raw, "licCode"));
+      d.trialFirstRun = Json.Str(Json.Get(raw, "trialFirstRun"));
       return d;
     }
 
@@ -110,6 +113,9 @@ namespace XingYeJiLabel
       p.shelf = Json.Int(Json.Get(o, "shelf"), 7);
       p.unit = DateUtil.NormUnit(Json.Str(Json.Get(o, "unit")));
       p.qty = Json.Int(Json.Get(o, "qty"), 1);
+      // 开封保质期独立设置（0=未单独设置，开封保质期跟随保质期）：旧数据无此键 = 0，行为不变
+      p.openShelf = Json.Int(Json.Get(o, "openShelf"), 0);
+      p.openUnit = DateUtil.NormUnit(Json.Str(Json.Get(o, "openUnit")));
       // DIY 条目与排版：Json.Stringify 反射写入了这 5 个字段，读回必须对称，
       // 否则关掉重开后 DIY 标签只剩名称（数据“丢失”其实是没读回来）
       ReadDiyFields(p, o);
@@ -120,10 +126,12 @@ namespace XingYeJiLabel
     private static void ReadDiyFields(Preset p, object o)
     {
       p.diyCenter = Json.Bool(Json.Get(o, "diyCenter"), false);
+      p.diyVCenter = Json.Bool(Json.Get(o, "diyVCenter"), false);
       p.diyVert = Json.Bool(Json.Get(o, "diyVert"), false);
       p.diyBold = Json.Bool(Json.Get(o, "diyBold"), false);
       p.diyMm = Json.Num(Json.Get(o, "diyMm"), 0);
       p.diyTitleShow = Json.Bool(Json.Get(o, "diyTitleShow"), false);   // 旧数据无此键 = 默认不打印标题（旧行为）
+      p.diyOrient = Json.Str(Json.Get(o, "diyOrient")) == "portrait" ? "portrait" : "landscape";
       System.Collections.IList arr = Json.AsList(Json.Get(o, "diyItems"));
       if (arr != null)
         foreach (object it in arr)
@@ -139,6 +147,7 @@ namespace XingYeJiLabel
           r.rightOn = Json.Bool(Json.Get(it, "rightOn"), r.right.Trim().Length > 0);
           r.MigrateLegacy();   // 旧数据只有 label/value → 合并为一段 text（打印效果不变）
           r.mm = Json.Num(Json.Get(it, "mm"), 0);
+          r.font = Json.Str(Json.Get(it, "font"));   // 条目字体（旧数据无键 = 跟随全局）
           r.bold = Json.Bool(Json.Get(it, "bold"), false);
           r.show = Json.Bool(Json.Get(it, "show"), true);               // 旧数据无此键 = 打印（旧行为）
           r.align = Json.Int(Json.Get(it, "align"), 0);
@@ -236,6 +245,12 @@ namespace XingYeJiLabel
       f.freeLayout = Json.Str(Json.Get(o, "freeLayout"));
       f.diyTitle = Json.Str(Json.Get(o, "diyTitle"));
       f.diyTitleShow = Json.Bool(Json.Get(o, "diyTitleShow"), true);   // 旧数据无此键 = 总是打印标题（旧行为）
+      f.diyCenter = Json.Bool(Json.Get(o, "diyCenter"), false);
+      f.diyVCenter = Json.Bool(Json.Get(o, "diyVCenter"), false);
+      f.diyVert = Json.Bool(Json.Get(o, "diyVert"), false);
+      f.diyBold = Json.Bool(Json.Get(o, "diyBold"), false);
+      f.diyMm = Json.Num(Json.Get(o, "diyMm"), 0);
+      f.diyOrient = Json.Str(Json.Get(o, "diyOrient")) == "portrait" ? "portrait" : "landscape";
       System.Collections.IList rows = Json.AsList(Json.Get(o, "diyRows"));
       if (rows != null)
         foreach (object r in rows)
@@ -250,6 +265,7 @@ namespace XingYeJiLabel
           dr.rightOn = Json.Bool(Json.Get(r, "rightOn"), dr.right.Trim().Length > 0);
           dr.MigrateLegacy();   // 旧数据只有 label/value → 合并为一段 text（打印效果不变）
           dr.mm = Json.Num(Json.Get(r, "mm"), 0);
+          dr.font = Json.Str(Json.Get(r, "font"));   // 条目字体（旧数据无键 = 跟随全局）
           dr.bold = Json.Bool(Json.Get(r, "bold"), false);
           dr.show = Json.Bool(Json.Get(r, "show"), true);
           dr.align = Json.Int(Json.Get(r, "align"), 0);
@@ -346,7 +362,8 @@ namespace XingYeJiLabel
 
     private static void Normalize(AppData d)
     {
-      if (d.presets.Count == 0) d.presets = AppData.BuiltinPresets();
+      // 尊重用户把预设清空的操作：不再在 presets 为空时自动回填内置示例（需要时点「恢复示例标签」）
+      // if (d.presets.Count == 0) d.presets = AppData.BuiltinPresets();
       if (d.lists.Count == 0)
       {
         d.lists = AppData.DefaultListLibrary();

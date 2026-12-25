@@ -228,6 +228,16 @@ internal static class Verify
     string appDir = ResolveAppDir();
     string mainCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "MainForm.cs"));
     string logicCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "MainForm.Logic.cs"));
+    // 开封保质期独立设置持久化：Preset.openShelf/openUnit 模型 + 更新预设写回 + 应用预设用独立值 + 克隆/另存/弹窗保存保留
+    Check("开封保质期独立设置随预设持久（模型+更新写回+应用+克隆/另存/弹窗保留，源码级）",
+      System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "Model.cs")).IndexOf("public int openShelf = 0;") >= 0 &&
+      System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "Model.cs")).IndexOf("p.openShelf = openShelf; p.openUnit = openUnit;") >= 0 &&
+      System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "DataStore.cs")).IndexOf("p.openShelf = Json.Int(Json.Get(o, \"openShelf\"), 0);") >= 0 &&
+      logicCs.IndexOf("if (ParseShelf(d.presetState.openShelf, out osn, out osu)) { p.openShelf = osn; p.openUnit = osu; }") >= 0 &&
+      logicCs.IndexOf("string openShelfText = p.openShelf > 0 ? DateUtil.ShelfText(p.openShelf, p.openUnit) : shelfText;") >= 1 &&
+      logicCs.IndexOf("np.openShelf = src.openShelf; np.openUnit = src.openUnit;") >= 0 &&
+      logicCs.IndexOf("tmp.openShelf = source.openShelf; tmp.openUnit = source.openUnit;") >= 0,
+      "openShelf persist");
     string themeCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "Theme.cs"));
     string programCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "Program.cs"));
     string wheelCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "WheelNumeric.cs"));
@@ -521,9 +531,12 @@ internal static class Verify
       logicCs.IndexOf("\"天\", \"月\", \"年\"") >= 0 &&
       logicCs.IndexOf("AddRow(t, r++, \"分组\", group);") >= 0 &&
       logicCs.IndexOf("RecalcAutoExpiry();") >= 0, "preset edit form");
-    Check("DIY 预设应用：切自由填写清空 DIY 行（源码级）",
-      logicCs.IndexOf("d.draft.freeLayout = \"diy\";") >= 0 &&
-      logicCs.IndexOf("d.draft.diyRows.Clear();") >= 0, "diy preset apply");
+    Check("DIY 预设应用：选中即切自由填写 DIY 模式并整份带入该标签数据（源码级）",
+      logicCs.IndexOf("private void SyncDiyPresetToDraft(Preset p)") >= 0 &&
+      logicCs.IndexOf("f.freeLayout = \"diy\";") >= 0 &&
+      logicCs.IndexOf("f.diyRows.Clear();") >= 0 &&
+      logicCs.IndexOf("f.diyVCenter = p.diyVCenter;") >= 0 &&
+      logicCs.IndexOf("if (p.t == \"diy\") SyncDiyPresetToDraft(p);") >= 0, "diy preset apply");
     Check("预设筛选支持 DIY 与分组（源码级）",
       logicCs.IndexOf("if (f == 3 && p.t != \"diy\") continue;") >= 0 &&
       logicCs.IndexOf("p.group != gf") >= 0 && logicCs.IndexOf("BindGroupFilter();") >= 0 &&
@@ -608,7 +621,8 @@ internal static class Verify
       logicCs.IndexOf("private DiyCards diyCards") >= 0 &&
       // DIY 条目添加入口：chips 改版后按钮由「+ 添加条目」更名为「+ 自定义条目」（预置条目走 chips），
       // 断言接受任一字面量，仍要求存在手工添加空白条目的入口
-      (logicCs.IndexOf("\"+ 添加条目\"") >= 0 || logicCs.IndexOf("\"+ 自定义条目\"") >= 0) &&
+      (logicCs.IndexOf("\"+ 添加条目\"") >= 0 || logicCs.IndexOf("\"+ 自定义条目\"") >= 0 ||
+       logicCs.IndexOf("\"+ 自定义条目 ▾\"") >= 0) &&
       logicCs.IndexOf("tmp.diyItems = diyCards.Export();") >= 0 &&
       logicCs.IndexOf("result = CollectResult();") >= 0, "real diy");
     Check("DIY 段落整段文字超宽换行、行=单行+可选行尾（源码级）",
@@ -666,7 +680,7 @@ internal static class Verify
     Check("DIY 自由流编辑器升级：光标插入代号/行尾显隐/显隐/标题开关/旧数据迁移（源码级）",
       engCs2.IndexOf("internal static string ExpandDiyTokens(string text, string sep)") >= 0 &&
       engCs2.IndexOf("if (!r.show) continue;") >= 0 &&
-      engCs2.IndexOf("if (f.diyTitleShow && title.Length > 0)") >= 0 &&
+      engCs2.IndexOf("fp.diyTitleShow = f.diyTitleShow;") >= 0 &&
       engCs2.IndexOf("if (tx.Length == 0 && tl.Length == 0) continue;") >= 0 &&   // 全空条目自动跳过
       modelCs2.IndexOf("public bool show = true;") >= 0 &&
       modelCs2.IndexOf("public int align = 0;") >= 0 &&
@@ -696,7 +710,7 @@ internal static class Verify
       diyCardsCs.IndexOf("box.SelectionColor = TokenColor;") >= 0, "diy combo popup");
     Check("新增标签类型为第一项（源码级）",
       logicCs.IndexOf("AddRow(t, r++, \"类型\", type);") >= 0 &&
-      logicCs.IndexOf("AddRow(t, r++, \"类型\", type);") < logicCs.IndexOf("AddRow(t, r++, \"品名\", name);"), "type first");
+      logicCs.IndexOf("AddRow(t, r++, \"类型\", type);") < logicCs.IndexOf("AddRow(t, r++, \"品名\", nameRow);"), "type first");
     Check("到期日期 = 生产/开封日期 + 保质期 - 1（源码级）",
       modelCs2.IndexOf("d.AddDays(n - 1)") >= 0 &&
       modelCs2.IndexOf("AddMonths(n).AddDays(-1)") >= 0 &&
@@ -735,11 +749,11 @@ internal static class Verify
     Check("DIY 卡片紧凑化：卡片宽度跟随容器 + 工具栏实排收高 + 行编辑框单行（源码级）",
       diyCardsCs.IndexOf("Width = w;") >= 0 &&
       diyCardsCs.IndexOf("AutoSize = false, Margin = new Padding(0), Padding = new Padding(0) }") >= 0 &&
-      diyCardsCs.IndexOf("header.SetBounds(0, 0, w, 400);") >= 0 &&
+      diyCardsCs.IndexOf("header.SetBounds(1, 1, iw, 400);") >= 0 &&
       diyCardsCs.IndexOf("header.PerformLayout();") >= 0 &&
       diyCardsCs.IndexOf("if (c.Visible && c.Bottom + c.Margin.Bottom > hh) hh = c.Bottom + c.Margin.Bottom;") >= 0 &&
       diyCardsCs.IndexOf("if (row.kind != \"para\") ed.Height = ed.Font.Height + 9;") >= 0 &&
-      diyCardsCs.IndexOf("y += c.Height + 3;") >= 0, "diy card compact layout");
+      diyCardsCs.IndexOf("y += c.Height + 7;") >= 0, "diy card compact layout");
     Check("DIY 底部按钮栏紧凑单行（非两列均分大按钮，源码级）",
       mainCs.IndexOf("FlowLayoutPanel diyBar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 30") >= 0 &&
       mainCs.IndexOf("btnAddDiy.Height = 26;") >= 0 &&
@@ -761,6 +775,57 @@ internal static class Verify
       diyCardsCs.IndexOf("RestoreScroll(sp, revealActive);") >= 1 &&
       diyCardsCs.IndexOf("LayoutCards(false, true, sp);") >= 1 &&
       diyCardsCs.IndexOf("ScrollControlIntoView(walk);") >= 0, "diy scroll keep");
+    // 滚动条状态机修复（用户实测：点示例后条目超出界面无滚动条；最大化/还原后编辑区抖动）：
+    // ① stack 宽度恒定预留垂直滚动条宽 → 横向滚动条永不出现（v/h 滚动状态打架的根源）；
+    // ② LayoutCards 以 ResumeLayout(true) 收尾 → SuspendLayout 期间改 stack 尺寸后滚动条显隐仍会重算；
+    // ③ ApplyDiyHeight 补偿 content 横向滚动条占高 → panelDiy 高度不随滚动条闪现跳 17px
+    Check("DIY 滚动条状态机（stack 宽度预留 + ResumeLayout(true) 收尾 + 高度补偿，源码级）",
+      diyCardsCs.IndexOf("int sw = ClientSize.Width - barW;") >= 0 &&
+      diyCardsCs.IndexOf("stack.SetBounds(0, 0, sw, sh);") >= 0 &&
+      diyCardsCs.IndexOf("ResumeLayout(true);") >= 0 &&
+      mainCs.IndexOf("if (content.HorizontalScroll.Visible) ch += SystemInformation.HorizontalScrollBarHeight;") >= 0,
+      "diy scroll state machine");
+    Check("DIY 卡片视觉区隔（描边 + 工具栏浅色条 + 浅灰画布 + 间距 7px，源码级）",
+      diyCardsCs.IndexOf("e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);") >= 0 &&
+      diyCardsCs.IndexOf("header.BackColor = Color.FromArgb(219, 231, 244);") >= 0 &&
+      diyCardsCs.IndexOf("BackColor = Color.FromArgb(242, 244, 247);") >= 0,
+      "diy card separation");
+    Check("DIY 工具栏排序：↑↓× 移到最末（＋日期/＋行尾之后，低频危险操作靠右，源码级）",
+      diyCardsCs.IndexOf("header.Controls.Add(btnDate);") >= 0 &&
+      diyCardsCs.IndexOf("header.Controls.Add(btnTail);") >= 0 &&
+      diyCardsCs.IndexOf("header.Controls.Add(btnDate);") < diyCardsCs.IndexOf("IconBtn(\"↑\"") &&
+      diyCardsCs.IndexOf("header.Controls.Add(btnTail);") < diyCardsCs.IndexOf("IconBtn(\"↑\""),
+      "diy toolbar order");
+    Check("新建弹窗品名输入框定宽不铺满整行（列绝对宽 280 + 空白吃宽列，源码级）",
+      logicCs.IndexOf("nameRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 280));") >= 0 &&
+      logicCs.IndexOf("nameRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));") >= 0 &&
+      logicCs.IndexOf("nameRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));") >= 0,
+      "dialog name width cap");
+    // 解锁编辑后工具栏不显示（须等最大化才刷出）+ 最大化时逐条闪动：
+    // ① ReadOnly 切换后立即 LayoutCards(false,true) 重排卡片高度；
+    // ② 工具栏高度缓存，宽度/显隐未变时跳过 400px 实排往返；
+    //    测量前严禁 header.SuspendLayout()——挂起中 PerformLayout 是空操作，读到的是
+    //    子控件旧排布（运行中新加卡片会带上 ~75px 空白工具栏，用户实测截图）；
+    // ③ WS_EX_COMPOSITED + 卡片双缓冲，尺寸变化时整块合成上屏
+    Check("DIY 解锁工具栏即时显示与合成抗闪（ReadOnly 重排 + 高度缓存 + WS_EX_COMPOSITED，源码级）",
+      diyCardsCs.IndexOf("if (readOnly == value) return;") >= 0 &&
+      diyCardsCs.IndexOf("card.SetReadOnly(readOnly);") >= 0 &&
+      diyCardsCs.IndexOf("if (headerW != iw || headerVis != header.Visible)") >= 0 &&
+      diyCardsCs.IndexOf("header.SuspendLayout();") < 0 &&
+      diyCardsCs.IndexOf("header.SetBounds(1, 1, iw, 400);") >= 0 &&
+      diyCardsCs.IndexOf("cp.ExStyle |= 0x02000000;") >= 0 &&
+      diyCardsCs.IndexOf("SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);") >= 1,
+      "diy unlock & composite");
+    Check("弹窗 chips 收高与尺寸收敛均在 Load（显示前）完成，Shown 不再改尺寸——打开弹窗不抖（源码级）",
+      logicCs.IndexOf("int realChipsH = 8;") >= 0 &&
+      logicCs.IndexOf("chips.PerformLayout();") >= 0 &&
+      logicCs.IndexOf("diyEditor.RowStyles[1].Height = realChipsH + 4;") >= 0 &&
+      // 收敛链在 Load 处理器内（Shown 只剩 RefreshDialogPreview）：可见后不再改尺寸/位置
+      logicCs.IndexOf("FitDialogHeight();          // 先按内容收敛高度（顺带消除初始滚动条对 chips 测量宽度的干扰）") >= 0 &&
+      logicCs.IndexOf("this.Shown += delegate { RefreshDialogPreview(); };") >= 0 &&
+      // 宽+高合成一次 ClientSize 落地（fitW 预存 ApplyTypeRows 的目标宽度）——类型切换不抖
+      logicCs.IndexOf("int w = fitW > 0 ? fitW : ClientSize.Width;") >= 0 &&
+      logicCs.IndexOf("fitW = diy ? 890 : (open ? 750 : 710);") >= 0, "dialog chips height + load refit");
     Check("弹窗实时标签预览（右侧 190px 预览栏 + CollectResult 保存/预览共用 + 输入事件刷新，源码级）",
       logicCs.IndexOf("private PictureBox picPrev") >= 0 &&
       logicCs.IndexOf("private Preset CollectResult()") >= 0 &&
@@ -775,11 +840,12 @@ internal static class Verify
       mainCs.IndexOf("actions.Height = 130;") >= 0, "queue bottom buttons");
     // 回归修复（用户实测：自由填写预览只有标题和行尾，主文字全消失）：BuildFree 的 diy 分支
     // 此前仍读旧字段 r.label/r.value，而自由流卡片写 r.text → 主文字全空。
-    // 现在 BuildFree 与 BuildDiy 一致读 text/rightOn，且 Engine 里不允许再出现旧字段读取
-    Check("自由填写 DIY 预览渲染 text（BuildFree 与 BuildDiy 同构，旧 label/value 读取清零，源码级）",
+    // 现在 BuildFree 直接委托 BuildDiy（同一条渲染链），且 Engine 里不允许再出现旧字段读取
+    Check("自由填写 DIY 预览渲染复用 BuildDiy（与预设同构，旧 label/value 读取清零，源码级）",
+      engCs2.IndexOf("return BuildDiy(j, L, fp, scale);") >= 0 &&
+      engCs2.IndexOf("fp.diyItems = f.diyRows;") >= 0 &&
       engCs2.IndexOf("string tx = ExpandDiyTokens(r.text == null ? \"\" : r.text.Trim(), L.dateSep);") >= 0 &&
       engCs2.IndexOf("string tl = (r.rightOn && r.right != null ? ExpandDiyTokens(r.right.Trim(), L.dateSep) : \"\");") >= 0 &&
-      engCs2.IndexOf("foreach (DiyRow r in f.diyRows)") >= 0 &&
       engCs2.IndexOf("r.label == null") < 0 &&
       engCs2.IndexOf("r.value == null") < 0, "free diy text render");
 
@@ -949,9 +1015,10 @@ internal static class Verify
       mainCs.IndexOf("MakeBtnBar(DockStyle.Top, 40, 2, btnNewList, btnEditList)") >= 0 && // 清单编辑
       mainCs.IndexOf("MakeBtnBar(DockStyle.Bottom, 40, 2,") >= 0 &&     // 最近打印
       mainCs.IndexOf("MakeBtnBar(DockStyle.Top, 40, 2,") >= 0 &&        // 队列更多（40px：32 在 Win7 文字被截）
-      mainCs.IndexOf("MakeBtnBar(DockStyle.Bottom, 64, 2,") >= 0 &&     // 预览缩放 + DIY 条目（卡片后按钮减为 2）
-      mainCs.IndexOf("TableLayoutPanel qtyPanel = new TableLayoutPanel();") >= 0 && // 份数行改三按钮等宽
-      mainCs.IndexOf("qtyPanel.Controls.Add(btnDelPreset2, 2, 0);") >= 0 &&
+      mainCs.IndexOf("MakeBtnBar(DockStyle.Bottom, 36, 4,") >= 0 &&     // 预览缩放三按钮单行并排
+      mainCs.IndexOf("TableLayoutPanel qtyPanel = new TableLayoutPanel();") >= 0 && // 右栏五按钮等宽
+      mainCs.IndexOf("qtyPanel.ColumnCount = 5;") >= 0 &&
+      mainCs.IndexOf("qtyPanel.Controls.Add(btnDelPreset2, 4, 0);") >= 0 &&
       mainCs.IndexOf("FlowLayoutPanel qtyPanel") < 0, "button bars layout");
     Check("排版设置右下角裁切修复：CheckBox 不 AutoSize、恢复默认按钮撑满列",
       mainCs.IndexOf("AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft") >= 0 &&
@@ -967,6 +1034,12 @@ internal static class Verify
       logicCs.IndexOf("d.draft.qty = 1;") >= 0 &&
       mainCs.IndexOf("t.ReadOnly = true;") < 0 &&
       logicCs.IndexOf("\"txtTitleMirror\", \"txtStorageMirror\", \"txtByMirror\"") >= 0 &&
+      // 镜像双向同步：镜像框内打字 = 镜像→主字段（此前单向主→镜像，开封镜像框打字被旧值覆盖回去）。
+      // 触发源必须取事件 sender——C# 3.0 foreach 循环变量被闭包共享，用循环变量会让 source
+      // 永远判不中镜像，输入被旧值抹掉（光标跳回开头）
+      logicCs.IndexOf("SyncMirrors(s as Control);") >= 0 &&
+      logicCs.IndexOf("c.TextChanged += delegate(object s, EventArgs e)") >= 0 &&
+      logicCs.IndexOf("private void SyncMirrors(Control source)") >= 0 &&
       logicCs.IndexOf("private bool mirrorSyncing;") >= 0 &&
       logicCs.IndexOf("int preview = (rw * 52) / 100;") >= 0 &&
       mainCs.IndexOf("private DiyCards diyCards;") >= 0 &&
@@ -1044,7 +1117,9 @@ internal static class Verify
       logicCs.IndexOf("PresetEditForm.AskNew(this, t, AllGroups(), d, out ordProd, out ordOpen)") >= 0 &&
       logicCs.IndexOf("public static Preset AskNew(IWin32Window owner, string fixedType, List<string> groupNames,") >= 0 &&
       logicCs.IndexOf("private PresetEditForm(Preset p, List<string> groupNames, string fixedType, AppData app)") >= 0 &&
-      logicCs.IndexOf("if (fixedType != null) { typeRowLbl.Visible = false; type.Visible = false; }") >= 0 &&
+      // 类型行一律隐藏（新增由二级菜单定类型、编辑由被编辑标签决定，弹窗不提供类型切换）
+      logicCs.IndexOf("typeRowLbl.Visible = false;") >= 0 &&
+      logicCs.IndexOf("type.Visible = false;") >= 0 &&
       logicCs.IndexOf("menu.Show(btnNewPreset, new Point(0, btnNewPreset.Height + 2));") >= 0 &&
       mainCs.IndexOf("btnNewPreset = MakeBtn(\"新增\", 52, delegate { NewPreset(); });") >= 0 &&
       // 字段顺序对话框：620×460 用满底部空白 + 外层表去掉空行
@@ -1062,15 +1137,16 @@ internal static class Verify
       logicCs.IndexOf("else if (fixedType == \"open\") { w = 750; h = 660; }") >= 0 &&
       logicCs.IndexOf("else if (fixedType == \"prod\") { w = 710; h = 580; }") >= 0 &&
       logicCs.IndexOf("else if (p != null) w = p.t == \"open\" ? 750 : (p.t == \"diy\" ? 890 : 710);") >= 0 &&
-      // 编辑态切换类型宽度跟手（ApplyTypeRows 内同步）
-      logicCs.IndexOf("ClientSize = new Size(diy ? 890 : (open ? 750 : 710), ClientSize.Height);") >= 0 &&
+      // 编辑态切换类型宽度跟手（ApplyTypeRows 存 fitW，FitDialogHeight 一次落地宽+高）
+      logicCs.IndexOf("fitW = diy ? 890 : (open ? 750 : 710);") >= 0 &&
       // 主窗编辑区开封↔生产原子交换防抖
       logicCs.IndexOf("if (panelProdFields.Visible == wantProd && panelOpenFields.Visible == open) return;") >= 0 &&
       logicCs.IndexOf("Control host = panelProdFields.Parent;") >= 0 &&
       // DIY 卡片编辑器替换旧表格后，类型下拉黑块修复随 DataGridView 一起退役（卡片内是普通 ComboBox）
       diyCardsCs.IndexOf("cmbAlign = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList") >= 0 &&
-      // 高度收敛后按 owner 重居中，消除「界面偏上」
-      logicCs.IndexOf("this.Shown += delegate { FitDialogHeight(); RefreshDialogPreview(); };") >= 0 &&
+      // 高度收敛后按 owner 重居中，消除「界面偏上」（Shown 处理器含 chips 真实收高）
+      logicCs.IndexOf("this.Shown += delegate") >= 0 &&
+      logicCs.IndexOf("int realChipsH = 8;") >= 0 &&
       logicCs.IndexOf("if (Visible && Owner != null)") >= 0, "search center + upward menu + dialog width/center");
     Check("字母条并入搜索框组合首字母 + 修正表同步（源码级）",
       // 单击字母追加进搜索框连续组合（b→c→p 即「半成品」）：WebLikeSearch 已支持首字母串包含/子序列匹配
@@ -1104,7 +1180,8 @@ internal static class Verify
       mainCs.IndexOf("if (fixingWidth) return;") >= 0 &&
       mainCs.IndexOf("private void ApplyDiyHeight(Panel content)") >= 0 &&
       logicCs.IndexOf("if (diy) ApplyDiyHeight(content as Panel);") >= 0 &&
-      logicCs.IndexOf("if (object.ReferenceEquals(diyCards.Rows, d.draft.diyRows)) return;") >= 0 &&
+      logicCs.IndexOf("if (diyCards.MatchesDraft(d.draft.diyRows)) return;") >= 0 &&
+      diyCardsCs.IndexOf("public bool MatchesDraft(List<DiyRow> data)") >= 0 &&
       diyCardsCs.IndexOf("stack.Controls.SetChildIndex(card, j);") >= 0 &&
       diyCardsCs.IndexOf("OptimizedDoubleBuffer") >= 0 &&
       logicCs.IndexOf("lb.BeginUpdate();") >= 0, "no flicker on mode switch / row move");
@@ -1121,15 +1198,356 @@ internal static class Verify
       logicCs.IndexOf("picPrev = new PictureBox { BackColor = Color.White, SizeMode = PictureBoxSizeMode.Zoom") >= 0 &&
       logicCs.IndexOf("double fit = Math.Min(availW / pw, availH / ph);") >= 0, "dialog live preview + ratio");
 
-    Check("帮助打印说明与当前排版/DIY/队列功能同步（源码级）",
+    Check("帮助打印说明分区排版（分区标题 + 条列短句 + 可滚动卡片，源码级）",
       mainCs.IndexOf("f.ClientSize = new Size(620, 560);") >= 0 &&
-      mainCs.IndexOf("txtHelp.Size = new Size(564, 310);") >= 0 &&
-      mainCs.IndexOf("【排版】「排版」页可调纸张/标签尺寸") >= 0 &&
-      mainCs.IndexOf("【标签】分「预设标签」与「自由填写」") >= 0 &&
+      mainCs.IndexOf("helpBox.AutoScrollMinSize = new Size(0, hy);") >= 0 &&
+      mainCs.IndexOf("TextRenderer.MeasureText(body, bodyFont") >= 0 &&
+      mainCs.IndexOf("txtHelp = new TextBox();") < 0 &&
+      mainCs.IndexOf("section(\"02  排版设置\");") >= 0 &&
+      mainCs.IndexOf("「排版」页可调纸张/标签尺寸") >= 0 &&
+      mainCs.IndexOf("分「预设标签」与「自由填写」") >= 0 &&
       mainCs.IndexOf("{today} / {today+N}") >= 0 &&
-      mainCs.IndexOf("【顺序】新增/编辑预设弹窗里用 ↑↓ 调字段行顺序") >= 0 &&
-      mainCs.IndexOf("【打印】先「+ 加入队列」并设置份数") >= 0 &&
+      mainCs.IndexOf("新增/编辑预设弹窗里用 ↑↓ 调字段行顺序") >= 0 &&
+      mainCs.IndexOf("先「+ 加入队列」并设置份数") >= 0 &&
       mainCs.IndexOf("DataStore.DataPath") >= 0, "help print guide");
+
+    Check("DIY 新增/编辑预设弹窗标题打印开关（名称行内嵌/回写/Clone 同步）",
+      logicCs.IndexOf("TableLayoutPanel nameRow = new TableLayoutPanel {") >= 0 &&
+      logicCs.IndexOf("chkDiyTitleShow = new CheckBox { Text = \"打印标题\", AutoSize = true, Dock = DockStyle.Fill,") >= 0 &&
+      logicCs.IndexOf("nameRow.Controls.Add(chkDiyTitleShow, 1, 0);") >= 0 &&
+      logicCs.IndexOf("if (chkDiyTitleShow != null) chkDiyTitleShow.Visible = diy;") >= 0 &&
+      logicCs.IndexOf("p.diyTitleShow = edited.diyTitleShow;") >= 0 &&
+      modelCs.IndexOf("p.diyTitleShow = diyTitleShow;") >= 0, "preset diy title show");
+    Check("右栏编辑区默认只读 + 解锁编辑模式（编辑锁统一切换只读/启用 + 脏标记）",
+      mainCs.IndexOf("private List<Control> editorReadonlyGated") >= 0 &&
+      mainCs.IndexOf("private void CollectEditorControls(Control root)") >= 0 &&
+      logicCs.IndexOf("tb.ReadOnly = editLocked;") >= 0 &&
+      logicCs.IndexOf("tb.BorderStyle = editLocked ? BorderStyle.None : BorderStyle.FixedSingle;") >= 0 &&
+      logicCs.IndexOf("if (diyCards != null) diyCards.ReadOnly = editLocked;") >= 0 &&
+      diyCardsCs.IndexOf("public bool ReadOnly") >= 0 &&
+      diyCardsCs.IndexOf("internal void SetReadOnly(bool on)") >= 0 &&
+      Count(diyCardsCs, "if (readOnly) card.SetReadOnly(true);") == 2 &&
+      logicCs.IndexOf("private void MarkEditorDirty()") >= 0, "readonly editor gate");
+    Check("右栏五按钮分布与状态联动（加入队列/更新预设/编辑预设/存为预设/删除预设）",
+      mainCs.IndexOf("qtyPanel.ColumnCount = 5;") >= 0 &&
+      mainCs.IndexOf("btnUpdatePreset = MakeBtn(\"更新预设\"") >= 0 &&
+      mainCs.IndexOf("btnSaveAsPreset = MakeBtn(\"存为预设\"") >= 0 &&
+      logicCs.IndexOf("private void RefreshActionButtons()") >= 0 &&
+      logicCs.IndexOf("btnUpdatePreset.Enabled = unlocked && editorDirty && presetMode && p.t != \"diy\";") >= 0 &&
+      logicCs.IndexOf("private void UpdateCurrentPreset()") >= 0 &&
+      logicCs.IndexOf("private void SaveCurrentAsPreset()") >= 0, "right action buttons");
+    Check("预览区移除点阵预览 + 缩小/适应/放大单行并排",
+      mainCs.IndexOf("MakeBtnBar(DockStyle.Bottom, 36, 4,") >= 0 &&
+      mainCs.IndexOf("203dpi 点阵预览") < 0 &&
+      mainCs.IndexOf("预览 203dpi 点阵") < 0 &&
+      logicCs.IndexOf("private void ShowDotPreview()") < 0 &&
+      mainCs.IndexOf("先「+ 加入队列」并设置份数，再点「打印全部 (Ctrl+P)」或「选择打印机打印...」。") >= 0,
+      "no dot preview");
+
+    // ---- 统一字库（含手写体）+ DIY 条目级字体全链路 ----
+    Check("统一字库含手写体（华文行楷/楷体/隶书/华文隶书/华文新魏）且排版页/DIY 编辑器共用",
+      modelCs.IndexOf("public static class FontCatalog") >= 0 &&
+      modelCs.IndexOf("public const string Handwriting = \"华文行楷\";") >= 0 &&
+      modelCs.IndexOf("\"华文行楷\", \"楷体\", \"隶书\", \"华文隶书\", \"华文新魏\"") >= 0 &&
+      mainCs.IndexOf("cmbFont.Items.AddRange(FontCatalog.All);") >= 0 &&
+      diyCardsCs.IndexOf("cmbFont.Items.AddRange(FontCatalog.All);") >= 0, "font catalog handwriting");
+    Check("DIY 条目级字体：模型/持久化/编辑器/打印渲染全链路",
+      modelCs.IndexOf("public string font = \"\";") >= 0 &&
+      modelCs.IndexOf("r.mm = mm; r.font = font;") >= 0 &&
+      storeCs.IndexOf("r.font = Json.Str(Json.Get(it, \"font\"));") >= 0 &&
+      storeCs.IndexOf("dr.font = Json.Str(Json.Get(r, \"font\"));") >= 0 &&
+      diyCardsCs.IndexOf("cmbFont.SelectedIndexChanged += delegate") >= 0 &&
+      diyCardsCs.IndexOf("private void ApplyEditorFont()") >= 0 &&
+      engCs.IndexOf("e.font = string.IsNullOrEmpty(font) ? j.fontName : font;") >= 0 &&
+      engCs.IndexOf("string rowFont = string.IsNullOrEmpty(r.font) ? j.fontName : r.font;") >= 0 &&
+      engCs.IndexOf("AddText(j, cx, y0 + c * stepI, cw[i], stepI, text[c].ToString(), sz[i], items[i].bold, 1, sx, false, items[i].font);") >= 0,
+      "diy item font");
+
+    // 运行时：条目手写体覆盖全局字体，空字体跟随全局（预设 DIY + 自由填写 DIY）
+    LayoutSettings FL = new LayoutSettings();
+    FL.paperW = 40; FL.paperH = 30; FL.labelW = 40; FL.labelH = 30;
+    FL.marginLeft = 0; FL.marginTop = 0; FL.titleMm = 3.0; FL.rowMm = 2.5; FL.rowGap = 0.5;
+    FL.fontName = "宋体";
+    Preset fp = new Preset("fp1", "手写测试", "diy", "", 7, "day", 1);
+    DiyRow fr1 = new DiyRow(); fr1.text = "手写行"; fr1.font = FontCatalog.Handwriting;
+    DiyRow fr2 = new DiyRow(); fr2.text = "跟随行"; fr2.font = "";
+    fp.diyItems.Add(fr1); fp.diyItems.Add(fr2);
+    LabelJob fj = LabelBuilder.BuildPreset(FL, fp, null, 1);
+    bool handOk = false, followOk = false;
+    foreach (LabelElement fe in fj.elements)
+    {
+      if (fe.text == "手写行" && fe.font == FontCatalog.Handwriting) handOk = true;
+      if (fe.text == "跟随行" && fe.font == "宋体") followOk = true;
+    }
+    FreeData ff = new FreeData();
+    ff.freeLayout = "diy"; ff.diyRows.Add(fr1.Clone()); ff.diyRows.Add(fr2.Clone());
+    LabelJob fj2 = LabelBuilder.BuildFree(FL, ff);
+    bool freeHandOk = false, freeFollowOk = false;
+    foreach (LabelElement fe in fj2.elements)
+    {
+      if (fe.text == "手写行" && fe.font == FontCatalog.Handwriting) freeHandOk = true;
+      if (fe.text == "跟随行" && fe.font == "宋体") freeFollowOk = true;
+    }
+    Check("DIY 条目字体运行时生效（手写体覆盖全局、空缺跟随；预设/自由填写一致）",
+      handOk && followOk && freeHandOk && freeFollowOk,
+      "preset=" + handOk + "/" + followOk + " free=" + freeHandOk + "/" + freeFollowOk);
+
+    // ---- 全局「垂直居中」 + 弹窗「+ 自定义条目」行/段落二选一 ----
+    Check("DIY 全局垂直居中开关（模型/持久化/Clone/弹窗/预览/编辑回写全链路）",
+      modelCs.IndexOf("public bool diyVCenter = false;") >= 0 &&
+      modelCs.IndexOf("p.diyVCenter = diyVCenter;") >= 0 &&
+      storeCs.IndexOf("p.diyVCenter = Json.Bool(Json.Get(o, \"diyVCenter\"), false);") >= 0 &&
+      logicCs.IndexOf("chkDiyVCenter = new CheckBox { Text = \"垂直居中\", AutoSize = true };") >= 0 &&
+      logicCs.IndexOf("diyOpts.Controls.Add(chkDiyVCenter);") >= 0 &&
+      logicCs.IndexOf("chkDiyVCenter.Checked = p != null && p.diyVCenter;") >= 0 &&
+      logicCs.IndexOf("chkDiyVCenter.CheckedChanged += pvRefresh;") >= 0 &&
+      logicCs.IndexOf("tmp.diyVCenter = chkDiyVCenter.Checked;") >= 0 &&
+      logicCs.IndexOf("p.diyVCenter = edited.diyVCenter;") >= 0 &&
+      logicCs.IndexOf("np.diyVCenter = src.diyVCenter;") >= 0 &&
+      engCs.IndexOf("private static void CenterDiyVertically(LabelJob j, bool on)") >= 0 &&
+      Count(engCs, "CenterDiyVertically(j, p.diyVCenter);") == 3, "diy vertical center");
+    Check("DIY 弹窗「+ 自定义条目」支持行/段落（不再写死仅行）",
+      logicCs.IndexOf("diyAddMenu.Items.Add(\"行\", null, delegate { diyCards.AddEntry(false); });") >= 0 &&
+      logicCs.IndexOf("diyAddMenu.Items.Add(\"段落\", null, delegate { diyCards.AddEntry(true); });") >= 0 &&
+      logicCs.IndexOf("btnAddItem.Click += delegate { diyAddMenu.Show(btnAddItem") >= 0 &&
+      logicCs.IndexOf("btnAddItem.Click += delegate { diyCards.AddEntry(false); };") < 0, "diy add para");
+    Check("DIY 条目字体/对齐默认项命名明确（默认字体 / 默认对齐，不再用「跟随」）",
+      diyCardsCs.IndexOf("cmbFont.Items.Add(\"默认字体\");") >= 0 &&
+      diyCardsCs.IndexOf("cmbAlign.Items.AddRange(new object[] { \"默认对齐\", \"居中\", \"右\" });") >= 0 &&
+      diyCardsCs.IndexOf("cmbFont.Items.Add(\"跟随\");") < 0 &&
+      diyCardsCs.IndexOf("\"跟随\", \"居中\", \"右\"") < 0, "diy default item labels");
+
+    // 运行时：垂直居中把内容整体放到标签正中（上下留白相等），关闭时顶部起排
+    LayoutSettings VL = new LayoutSettings();
+    VL.paperW = 40; VL.paperH = 30; VL.labelW = 40; VL.labelH = 30;
+    VL.marginLeft = 0; VL.marginTop = 0; VL.titleMm = 3.0; VL.rowMm = 2.5; VL.rowGap = 0.5;
+    VL.fontName = "宋体";
+    Preset vp = new Preset("vc1", "居中测试", "diy", "", 7, "day", 1);
+    vp.diyItems.Add(new DiyRow { text = "第一行" });
+    vp.diyItems.Add(new DiyRow { text = "第二行" });
+    vp.diyVCenter = false;
+    LabelJob vj0 = LabelBuilder.BuildPreset(VL, vp, null, 1);
+    double top0 = 999, bot0 = 0;
+    foreach (LabelElement ve in vj0.elements)
+    {
+      if (ve.y < top0) top0 = ve.y;
+      if (ve.y + ve.h > bot0) bot0 = ve.y + ve.h;
+    }
+    vp.diyVCenter = true;
+    LabelJob vj1 = LabelBuilder.BuildPreset(VL, vp, null, 1);
+    double top1 = 999, bot1 = 0;
+    foreach (LabelElement ve in vj1.elements)
+    {
+      if (ve.y < top1) top1 = ve.y;
+      if (ve.y + ve.h > bot1) bot1 = ve.y + ve.h;
+    }
+    Check("DIY 垂直居中运行时生效（上下留白相等、关闭时顶部起排）",
+      Math.Abs(top0 - 1.2) < 0.3 && top1 > top0 + 1 &&
+      Math.Abs(top1 - (VL.labelH - bot1)) < 0.3,
+      "off=" + top0.ToString("0.0") + ".." + bot0.ToString("0.0") +
+      " on=" + top1.ToString("0.0") + ".." + bot1.ToString("0.0"));
+
+    // ---- 选中 DIY 预设 → 自由填写 DIY 模式，数据与渲染完全等同该标签 ----
+    Check("自由填写 DIY 全局排版字段与界面/持久化全链路",
+      modelCs.IndexOf("public bool diyVCenter = false;") >= 0 &&
+      modelCs.IndexOf("d.diyVCenter = diyVCenter;") >= 0 &&
+      storeCs.IndexOf("f.diyVCenter = Json.Bool(Json.Get(o, \"diyVCenter\"), false);") >= 0 &&
+      mainCs.IndexOf("chkBFreeVCenter = new CheckBox { Text = \"垂直居中\"") >= 0 &&
+      logicCs.IndexOf("chkBFreeVCenter.Checked = f.diyVCenter;") >= 0 &&
+      logicCs.IndexOf("f.diyVCenter = chkBFreeVCenter.Checked;") >= 0 &&
+      logicCs.IndexOf("np.diyVCenter = d.draft.diyVCenter;") >= 0, "free diy global style");
+
+    Preset sp = new Preset("sp1", "选中DIY", "diy", "", 7, "day", 1);
+    sp.diyTitleShow = true; sp.diyCenter = true; sp.diyVCenter = true;
+    sp.diyVert = false; sp.diyBold = true; sp.diyMm = 3.0;
+    DiyRow sr = new DiyRow { text = "内容一", kind = "row" };
+    sr.font = FontCatalog.Handwriting;
+    sp.diyItems.Add(sr.Clone());
+    FreeData sf = new FreeData();
+    sf.freeLayout = "diy"; sf.diyTitle = sp.name; sf.diyTitleShow = sp.diyTitleShow;
+    sf.diyCenter = sp.diyCenter; sf.diyVCenter = sp.diyVCenter;
+    sf.diyVert = sp.diyVert; sf.diyBold = sp.diyBold; sf.diyMm = sp.diyMm;
+    foreach (DiyRow sdr in sp.diyItems) sf.diyRows.Add(sdr.Clone());
+    LabelJob sja = LabelBuilder.BuildPreset(VL, sp, null, 1);
+    LabelJob sjb = LabelBuilder.BuildFree(VL, sf);
+    bool same = sja.elements.Count == sjb.elements.Count && sja.elements.Count > 0;
+    if (same)
+      for (int ei = 0; ei < sja.elements.Count; ei++)
+      {
+        LabelElement a = sja.elements[ei], b = sjb.elements[ei];
+        if (a.text != b.text || a.font != b.font || a.align != b.align ||
+            Math.Abs(a.y - b.y) > 0.01 || Math.Abs(a.size - b.size) > 0.01) { same = false; break; }
+      }
+    Check("选中 DIY 预设后自由填写渲染与该标签逐元素一致（含垂直居中/手写体）",
+      same, "preset=" + sja.elements.Count + " free=" + sjb.elements.Count);
+
+    // 示例/恢复（用户实测：点示例后预览变了卡片区不变、重选预设恢复不过来）：
+    // ① RefreshDiyGrid 改比「卡片绑定 row == 列表元素」（只比 List 引用漏掉原地 Clear+Add 的外部改动）；
+    // ② ListBox 重复点同一项不触发 SelectedIndexChanged，补 Click 事件路径；
+    // ③ 重复点同一 DIY 预设时若草稿已偏离（示例/手改）则重新载入，恢复原条目
+    Check("示例/恢复链路（MatchesDraft 卡片对应检查 + Click 共用入口 + 草稿偏离重载，源码级）",
+      logicCs.IndexOf("if (diyCards.MatchesDraft(d.draft.diyRows)) return;") >= 0 &&
+      diyCardsCs.IndexOf("public bool MatchesDraft(List<DiyRow> data)") >= 0 &&
+      diyCardsCs.IndexOf("!object.ReferenceEquals(c.Row, rows[i])") >= 0 &&
+      logicCs.IndexOf("lstPresets.SelectedIndexChanged += delegate { OnPresetSelected(); };") >= 0 &&
+      logicCs.IndexOf("lstPresets.IndexFromPoint(me.Location) == lstPresets.SelectedIndex") >= 0 &&
+      logicCs.IndexOf("private void OnPresetSelected()") >= 0 &&
+      logicCs.IndexOf("if (p.t != \"diy\" || DiyDraftMatchesPreset(p)) return;") >= 0 &&
+      logicCs.IndexOf("private bool DiyDraftMatchesPreset(Preset p)") >= 0, "diy sample/restore chain");
+
+    // 段落空白（用户实测：最大化后 diy 区大片空白）：段落高度必须在 LayoutCard 按
+    // 当前真实宽度重算；GrowEditor 窄宽度(<60px)时取 2 行最小高度不折行测量
+    Check("段落编辑框高度按真实宽度重算 + 窄宽度守卫（源码级）",
+      diyCardsCs.IndexOf("if (Row.kind != \"kv\" && ed.Width != edW) ed.Width = edW;") >= 0 &&
+      diyCardsCs.IndexOf("if (Row.kind == \"para\") GrowEditor();") >= 0 &&
+      diyCardsCs.IndexOf("if (ed.Width < 60)") >= 0 &&
+      diyCardsCs.IndexOf("if (h > lineH * 40 + 8) h = lineH * 40 + 8;") >= 0, "para editor height recompute");
+
+    // 控件宽度（用户截图：字号 0.0 显示不全、默认对齐被裁成「默认对」）
+    Check("DIY 工具栏字号/对齐下拉与主窗、弹窗字号框加宽（源码级）",
+      diyCardsCs.IndexOf("row.mm : 0), Width = 56,") >= 0 &&
+      diyCardsCs.IndexOf("Width = 78, Margin") >= 0 &&
+      logicCs.IndexOf("Value = 0, Width = 68 };") >= 0 &&
+      mainCs.IndexOf("Value = 0, Width = 64, Margin") >= 0, "diy toolbar widths");
+
+    // 内置标签清空：只保留 3 个示例（生产/开封/DIY），且用户清空后不再自动回填
+    Check("内置标签清空只保留 3 个示例且不再自动回填",
+      modelCs.IndexOf("Preset demoProd = new Preset(\"demo_prod\"") >= 0 &&
+      modelCs.IndexOf("Preset demoOpen = new Preset(\"demo_open\"") >= 0 &&
+      modelCs.IndexOf("Preset demoDiy = new Preset(\"demo_diy\"") >= 0 &&
+      modelCs.IndexOf("pxlsx01") < 0 &&
+      storeCs.IndexOf("// if (d.presets.Count == 0) d.presets = AppData.BuiltinPresets();") >= 0 &&
+      mainCs.IndexOf("恢复示例标签") >= 0 &&
+      AppData.BuiltinPresets().Count == 3 &&
+      AppData.DefaultListLibrary()[0].items.Count == 3, "builtin demo presets");
+
+    // 键值对 DIY 条目：菜单新增第三项，字段/值同排单行输入，合成单行「字段：值」
+    Check("DIY 键值对条目（菜单第三项 + 字段/值单行输入 + 合成单行文本，源码级）",
+      mainCs.IndexOf("diyAddMenu.Items.Add(\"键值对\", null, delegate { AddDiyKv(); });") >= 0 &&
+      logicCs.IndexOf("diyAddMenu.Items.Add(\"键值对\", null, delegate { diyCards.AddKv(); });") >= 0 &&
+      diyCardsCs.IndexOf("public void AddKv()") >= 0 &&
+      diyCardsCs.IndexOf("r.kind = \"kv\";") >= 0 &&
+      diyCardsCs.IndexOf("row.kind == \"kv\" ? \"键值\" : \"行\"") >= 0 &&
+      diyCardsCs.IndexOf("HookEditor(edKey);") >= 0 &&
+      modelCs.IndexOf("public void SyncKvText()") >= 0, "diy kv entry");
+    DiyRow kvRow = new DiyRow { kind = "kv", label = "保质期", value = "7 天" };
+    kvRow.SyncKvText();
+    kvRow.value = "a\r\nb";
+    kvRow.SyncKvText();
+    Check("键值对合成单行文本（字段：值，粘贴换行压成空格）",
+      kvRow.text == "保质期：a b", "kv.text=" + kvRow.text);
+
+    // 编辑清单名称行定宽 + 右下角编辑区品名标题精简
+    Check("编辑清单名称行定宽不铺满 + 右下角品名标题精简（源码级）",
+      logicCs.IndexOf("TableLayoutPanel nameRow = new TableLayoutPanel {") >= 0 &&
+      logicCs.IndexOf("nameRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 280));") >= 0 &&
+      logicCs.IndexOf("name = new TextBox { Dock = DockStyle.Fill, Margin = new Padding(0, 1, 0, 0) };") >= 0 &&
+      Count(mainCs, "OrderRow(prodTable, 0, \"品名\", txtTitle") == 1 &&
+      Count(mainCs, "OrderRow(openTable, 0, \"品名\", MakeTitleMirror()") == 1,
+      "list edit name row & editor title");
+
+    // 预设字段行字号/粗细统一：此前每行各自 FitSize，3mm 下短行不缩、长行缩小，
+    // 同一标签上生产日期/保质期数字粗、到期日期数字细（用户实测）
+    Check("预设字段行统一字号与粗细（按最长行定公共字号，源码级）",
+      engCs.IndexOf("double unifiedSize = rowSize;") >= 0 &&
+      engCs.IndexOf("if (fit < unifiedSize) unifiedSize = fit;") >= 0 &&
+      engCs.IndexOf("double size = unifiedSize;") >= 0,
+      "preset unified row weight");
+    XingYeJiLabel.LayoutSettings ul = AppData.CreateDefault().layout;
+    ul.rowMm = 3; ul.rowWeight = 400; ul.labelW = 40; ul.labelH = 30;
+    Preset up = new Preset("u1", "示例·生产标签", "prod", "冷冻", 7, "day", 1);
+    PresetValues uv = SampleValues("示例·生产标签");
+    uv.prodDate = "2026-12-25"; uv.expiry = "2027-01-01"; uv.shelf = "7 天";
+    LabelJob uj = LabelBuilder.BuildPreset(ul, up, uv, 1);
+    double uSize = -1; int uRows = 0; bool uSame = true;
+    foreach (LabelElement ue in uj.elements)
+    {
+      if (ue.kind != "text" || ue.text == null || ue.text.IndexOf("：") < 0) continue;
+      uRows++;
+      if (uSize < 0) uSize = ue.size;
+      else if (Math.Abs(ue.size - uSize) > 0.0001 || ue.bold) uSame = false;
+    }
+    Check("3mm 正文字号下生产/保质期/到期日期字号与粗细完全一致", uRows >= 3 && uSame,
+      "rows=" + uRows + " size=" + uSize + " bold=false");
+    ul.rowWeight = 700;
+    LabelJob uj2 = LabelBuilder.BuildPreset(ul, up, uv, 1);
+    bool boldFollow = true;
+    foreach (LabelElement ue in uj2.elements)
+      if (ue.kind == "text" && ue.text != null && ue.text.IndexOf("：") >= 0 && !ue.bold) boldFollow = false;
+    Check("统一粗细随排版粗细设置变化（非固定值）", boldFollow, "rowWeight=700 -> all bold");
+
+    // DIY 横版/竖版排版：竖版按宽高互换设计，输出时整体旋转 90°（含文字），
+    // 屏幕预览另提供纯显示旋转 90° 开关，不改变打印输出
+    Check("DIY 横版/竖版排版与预览旋转（源码级）",
+      modelCs.IndexOf("public string diyOrient = \"landscape\";") >= 0 &&
+      modelCs.IndexOf("public int rotate = 0;") >= 0 &&
+      storeCs.IndexOf("p.diyOrient = Json.Str(Json.Get(o, \"diyOrient\"))") >= 0 &&
+      storeCs.IndexOf("f.diyOrient = Json.Str(Json.Get(o, \"diyOrient\"))") >= 0 &&
+      engCs.IndexOf("if (p.diyOrient != \"portrait\") return BuildDiyCore(j, L, p, scale);") >= 0 &&
+      engCs.IndexOf("e.rotate = 90;") >= 0 &&
+      engCs.IndexOf("g.RotateTransform(el.rotate);") >= 0 &&
+      mainCs.IndexOf("private bool previewRotate = false;") >= 0 &&
+      mainCs.IndexOf("MakeBtn(\"旋转 90°\"") >= 0 &&
+      logicCs.IndexOf("rot.RotateFlip(RotateFlipType.Rotate270FlipNone);") >= 0 &&
+      // 横竖版保存链路：编辑回写 / 存为预设两分支 / 新增后草稿整份带入 / 弹窗预览旋转按钮
+      logicCs.IndexOf("p.diyOrient = edited.diyOrient;") >= 0 &&
+      logicCs.IndexOf("np.diyOrient = src.diyOrient;") >= 0 &&
+      logicCs.IndexOf("np.diyOrient = d.draft.diyOrient;") >= 0 &&
+      logicCs.IndexOf("if (p.t == \"diy\") SyncDiyPresetToDraft(p);") >= 0 &&
+      logicCs.IndexOf("private bool dialogRotate = false;") >= 0 &&
+      logicCs.IndexOf("btnPrevRotate.Click") >= 0,
+      "diy orient & preview rotate");
+    XingYeJiLabel.LayoutSettings ol = AppData.CreateDefault().layout;
+    ol.labelW = 40; ol.labelH = 30; ol.rowMm = 3; ol.rowH = 4.2;
+    Preset lp = new Preset("lp1", "竖版示例", "diy", "", 0, "", 1);
+    lp.diyOrient = "portrait"; lp.diyTitleShow = true;
+    lp.diyItems.Add(new DiyRow { kind = "row", text = "品名：碱水结" });
+    LabelJob lj = LabelBuilder.BuildPreset(ol, lp, null, 1);
+    bool rotOk = lj.elements.Count > 1;
+    foreach (LabelElement le in lj.elements)
+      if (le.rotate != 90 || le.x < -0.01 || le.y < -0.01 ||
+          le.x + le.w > lj.labelW + 0.01 || le.y + le.h > lj.labelH + 0.01) rotOk = false;
+    Check("竖版 DIY 输出整体旋转 90° 且元素落在横向标签内", rotOk,
+      "elements=" + lj.elements.Count + " label=" + lj.labelW + "x" + lj.labelH);
+
+    // ---- 授权（离线机器码注册 + 一年期 + 免费换发引导）----
+    string licCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "License.cs"));
+    string licFormCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "LicenseForm.cs"));
+    string buildPs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "build.ps1"));
+    string licGenCs = System.IO.File.ReadAllText(System.IO.Path.Combine(System.IO.Path.Combine(appDir, "tools"), "LicenseGen.cs"));
+    string modelCsFull = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "Model.cs"));
+    Check("授权模块（RSA-SHA256 验签 + 机器码绑定 + 算法名调用，源码级）",
+      licCs.IndexOf("public const string PublicKeyXml") >= 0 &&
+      licCs.IndexOf("rsa.VerifyData(") >= 0 && licCs.IndexOf("\"SHA256\"") >= 0 &&
+      licCs.IndexOf("MachineGuid") >= 0 &&
+      licCs.IndexOf("public bool codeExpired;") >= 0 &&
+      licCs.IndexOf(" NormMachine(") >= 0 &&
+      licCs.IndexOf("s.codeExpired = true;") >= 0,
+      "license module");
+    Check("试用与授权状态链（双备份最早者 + 注册表恢复 + 三处打印门禁，源码级）",
+      logicCs.IndexOf("string.CompareOrdinal(file, reg) < 0 ? file : reg") >= 0 &&
+      logicCs.IndexOf("License.RegGet(License.RegLicCode)") >= 0 &&
+      logicCs.IndexOf("if (!EnsureCanPrint()) return;") >= 0 && Count(logicCs, "if (!EnsureCanPrint()) return;") == 3 &&
+      logicCs.IndexOf("private bool OpenLicenseDialog()") >= 0 &&
+      logicCs.IndexOf("License.RegSet(License.RegLicCode, lf.ResultCode);") >= 0,
+      "license gates");
+    Check("到期提醒与免费申请引导（到期前 3 天每次启动 + QQ 群/官网可点击跳转，源码级）",
+      logicCs.IndexOf("this.Shown += delegate { RemindExpirySoon(); };") >= 0 &&
+      logicCs.IndexOf("if (left > 3 || left < 0) return;") >= 0 &&
+      licCs.IndexOf("到期后免费换发渠道") >= 0 && licCs.IndexOf("1139124077") >= 0 &&
+      licCs.IndexOf("public const string ApplyUrl") >= 0 &&
+      licFormCs.IndexOf("免费申请") >= 0 &&
+      licFormCs.IndexOf("Process.Start(License.ApplyUrl)") >= 0 &&
+      licFormCs.IndexOf("打开官网申请页") >= 0 &&
+      licFormCs.IndexOf("注册码已过期（有效期一年）。可免费申请换发新码") >= 0,
+      "expiry reminder");
+    Check("授权数据与工具链（licCode 持久化 + LicenseGen 一年期默认 + 新文件进编译清单，源码级）",
+      modelCsFull.IndexOf("public string licCode = \"\";") >= 0 &&
+      modelCsFull.IndexOf("public string trialFirstRun = \"\";") >= 0 &&
+      System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "DataStore.cs")).IndexOf("d.licCode = Json.Str(Json.Get(raw, \"licCode\"));") >= 0 &&
+      licGenCs.IndexOf("AddYears(1)") >= 0 && licGenCs.IndexOf("rsa.SignData(") >= 0 && licGenCs.IndexOf("\"SHA256\"") >= 0 &&
+      buildPs.IndexOf("'License.cs'") >= 0 && buildPs.IndexOf("'LicenseForm.cs'") >= 0,
+      "license persistence & toolchain");
 
     Console.WriteLine("VERIFY " + (fail == 0 ? "OK" : ("FAILED " + fail)));
     if (fail > 0) Environment.Exit(1);

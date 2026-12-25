@@ -15,15 +15,19 @@ namespace XingYeJiLabel
     public string by = "";          // 默认填写人（可空，应用预设时带入编辑区）
     public int shelf = 7;
     public string unit = "day";     // 保质期单位：day | month | year（旧数据“天”归一化为 day）
+    public int openShelf = 0;       // 开封保质期数值（0=未单独设置，开封保质期跟随保质期 shelf/unit）
+    public string openUnit = "day"; // 开封保质期单位：day | month | year
     public int qty = 1;
-    // 真自由 DIY（t=diy 时生效）：条目=字段名/值/行尾文字（值留空=整行自由文字，无冒号），
-    // 可增删排序；样式：水平居中 / 垂直显示（逐字竖排）/ 加粗 / 字号（0=跟随排版正文字号）
+    // 真自由 DIY（t=diy 时生效）：条目=一段自由文字+可选行尾文字，可增删排序；
+    // 样式：水平居中 / 垂直居中（内容整体在标签正中）/ 垂直显示（逐字竖排）/ 加粗 / 字号（0=跟随排版正文字号）
     public List<DiyRow> diyItems = new List<DiyRow>();
     public bool diyCenter = false;
+    public bool diyVCenter = false;
     public bool diyVert = false;
     public bool diyBold = false;
     public double diyMm = 0;
     public bool diyTitleShow = false;   // 打印时显示标题（p.name 兼作打印标题；默认不打印，仅作列表识别）
+    public string diyOrient = "landscape";  // landscape=横版排版 | portrait=竖版排版（按竖版设计，输出整体旋转 90°）
 
     public Preset() { }
     public Preset(string id, string name, string t, string storage, int shelf, string unit, int qty)
@@ -36,8 +40,11 @@ namespace XingYeJiLabel
     {
       Preset p = new Preset(id, name, t, storage, shelf, unit, qty);
       p.group = group;
+      p.openShelf = openShelf; p.openUnit = openUnit;   // 开封保质期独立设置要跟随克隆（否则另存/编辑后丢）
       foreach (DiyRow r in diyItems) p.diyItems.Add(r.Clone());
-      p.diyCenter = diyCenter; p.diyVert = diyVert; p.diyBold = diyBold; p.diyMm = diyMm;
+      p.diyCenter = diyCenter; p.diyVCenter = diyVCenter;
+      p.diyVert = diyVert; p.diyBold = diyBold; p.diyMm = diyMm;
+      p.diyTitleShow = diyTitleShow; p.diyOrient = diyOrient;
       return p;
     }
   }
@@ -94,7 +101,7 @@ namespace XingYeJiLabel
   public class DiyRow
   {
     public string id = "";
-    public string kind = "row";     // row | para
+    public string kind = "row";     // row | kv | para（kv=键值对：字段+值同一行，打印为「字段：值」一行）
     public string text = "";        // 自由文本（可含日期代号 {today} / {today+N}，打印时解析为实际日期）
     public bool rightOn = false;    // 行尾区显隐（UI 状态；false = 未启用行尾）
     public string right = "";       // 行尾文字（右对齐贴行尾；rightOn=false 时忽略）
@@ -102,6 +109,7 @@ namespace XingYeJiLabel
     public string label = "";
     public string value = "";
     public double mm = 0;           // 0=使用默认字号
+    public string font = "";        // 0/空 = 跟随排版页全局字体；否则该条目单独使用此字体
     public bool bold = false;
     public bool show = true;        // 打印显示开关（false = 仅在编辑区保留、不打印）
     public int align = 0;           // 0=左（跟随） 1=居中 2=右
@@ -111,8 +119,18 @@ namespace XingYeJiLabel
       DiyRow r = new DiyRow();
       r.id = id; r.kind = kind; r.text = text; r.rightOn = rightOn; r.right = right;
       r.label = label; r.value = value;
-      r.mm = mm; r.bold = bold; r.show = show; r.align = align;
+      r.mm = mm; r.font = font; r.bold = bold; r.show = show; r.align = align;
       return r;
+    }
+
+    // 键值对条目：把字段/值实时合成单行 text，打印/预览/竖排/JSON 全部沿用同一份 text，
+    // 不需要改动渲染引擎与序列化结构。字段为空时只输出值；两者都空时清空，避免打印出孤立冒号。
+    public void SyncKvText()
+    {
+      // 行改为单行：粘贴进来的换行一律压成空格，保证打印内容始终为一行
+      string lb = (label == null ? "" : label).Replace("\r\n", " ").Replace("\r", " ").Replace("\n", " ");
+      string vl = (value == null ? "" : value).Replace("\r\n", " ").Replace("\r", " ").Replace("\n", " ");
+      text = lb.Length == 0 ? vl : (lb + "：" + vl);
     }
 
     // 旧数据迁移：text 为空且 label/value 非空 → 合并为一段文字（与旧渲染「字段名：值」一致）
@@ -143,6 +161,13 @@ namespace XingYeJiLabel
     public string diyTitle = "";
     public bool diyTitleShow = true;    // 打印时显示 DIY 标题（旧版总是打印，默认保持 true）
     public List<DiyRow> diyRows = new List<DiyRow>();
+    // 自由填写 DIY 的全局排版（与 Preset 同名字段一一对应：选中 DIY 预设时整份带入草稿）
+    public bool diyCenter = false;
+    public bool diyVCenter = false;
+    public bool diyVert = false;
+    public bool diyBold = false;
+    public double diyMm = 0;
+    public string diyOrient = "landscape";  // 与 Preset.diyOrient 一一对应
 
     public FreeData Clone()
     {
@@ -151,6 +176,8 @@ namespace XingYeJiLabel
       d.date = date; d.note = note; d.show = show.Clone();
       d.scale = scale; d.qty = qty; d.border = border;
       d.freeLayout = freeLayout; d.diyTitle = diyTitle; d.diyTitleShow = diyTitleShow;
+      d.diyCenter = diyCenter; d.diyVCenter = diyVCenter; d.diyVert = diyVert;
+      d.diyBold = diyBold; d.diyMm = diyMm; d.diyOrient = diyOrient;
       foreach (DiyRow r in diyRows) d.diyRows.Add(r.Clone());
       return d;
     }
@@ -195,13 +222,14 @@ namespace XingYeJiLabel
     public double xScale = 1;       // 横向压缩/拉伸
     public bool para = false;       // 段落自动换行
     public double stroke = 0;       // 描边增强 mm（矢量模式下通过加粗模拟）
+    public int rotate = 0;          // 文字旋转角度（0 / 90）：竖版 DIY 整体旋转 90° 时同步旋转文字
 
     public LabelElement Clone()
     {
       LabelElement e = new LabelElement();
       e.kind = kind; e.x = x; e.y = y; e.w = w; e.h = h; e.text = text;
       e.font = font; e.size = size; e.bold = bold; e.align = align;
-      e.xScale = xScale; e.para = para; e.stroke = stroke;
+      e.xScale = xScale; e.para = para; e.stroke = stroke; e.rotate = rotate;
       return e;
     }
   }
@@ -388,6 +416,10 @@ namespace XingYeJiLabel
     // 字段打印顺序（自由调整）：逗号分隔字段键，空 = 默认序；生产/开封两组独立
     public string fieldOrderProd = "";
     public string fieldOrderOpen = "";
+    // 授权：注册码（RSA 验签，绑定机器码）与试用期起点（yyyy-MM-dd）
+    // 数据文件 + 注册表双备份；trialFirstRun 取两处最早者，删任一处都无法重置试用
+    public string licCode = "";
+    public string trialFirstRun = "";
 
     public static AppData CreateDefault()
     {
@@ -399,69 +431,29 @@ namespace XingYeJiLabel
       return d;
     }
 
+    // 内置标签已清空：不再预置 42 个真实商品预设，只保留 3 个示例
+    // （生产 / 开封 / DIY 自由流），覆盖三种标签类型并演示行/键值对/段落条目。
     public static List<Preset> BuiltinPresets()
     {
       List<Preset> p = new List<Preset>();
-      p.AddRange(new Preset[] {
-              new Preset("pxlsx01", "法棍半成品", "prod", "冷冻", 7, "day", 2),
-      new Preset("pxlsx02", "杏仁酱", "prod", "冷藏", 3, "day", 1),
-      new Preset("pxlsx03", "迷你葱花面团", "prod", "冷冻", 7, "day", 1),
-      new Preset("pxlsx04", "核桃马里奥半成品", "prod", "冷冻", 7, "day", 1),
-      new Preset("pxlsx05", "贝果半成品", "prod", "冷冻", 7, "day", 1),
-      new Preset("pxlsx06", "日式松松半成品", "prod", "冷冻", 7, "day", 1),
-      new Preset("pxlsx07", "蜂蜜坚果派半成品", "prod", "冷冻", 7, "day", 1),
-      new Preset("pxlsx08", "贝果面团80g", "prod", "冷冻", 7, "day", 1),
-      new Preset("pxlsx09", "贝果面团100g", "prod", "冷冻", 7, "day", 1),
-      new Preset("pxlsx10", "黑金贝果面团", "prod", "冷冻", 7, "day", 1),
-      new Preset("pxlsx11", "日式松松面团", "prod", "冷冻", 7, "day", 1),
-      new Preset("pxlsx12", "菠菜香肠芝士面团", "prod", "冷冻", 7, "day", 1),
-      new Preset("pxlsx13", "枫糖吐司面团", "prod", "冷冻", 7, "day", 1),
-      new Preset("pxlsx14", "碱水面团120g", "prod", "冷冻", 7, "day", 1),
-      new Preset("pxlsx15", "羊角面团", "prod", "冷冻", 7, "day", 1),
-      new Preset("pxlsx16", "猪肉脯松松面团", "prod", "冷冻", 7, "day", 1),
-      new Preset("pxlsx17", "开心果马里奥面团", "prod", "冷冻", 7, "day", 1),
-      new Preset("pxlsx18", "核桃马里奥面团", "prod", "冷冻", 7, "day", 1),
-      new Preset("p1796456953886_9", "黑金贝果半成品", "prod", "冷冻", 7, "day", 1),
-      new Preset("p1796628014832_13", "枫糖浆水", "prod", "冷藏", 3, "day", 1),
-      new Preset("p1796628017166_14", "蛋黄液", "prod", "冷藏", 3, "day", 1),
-      new Preset("p1796628018151_15", "蛋挞液", "prod", "冷藏", 3, "day", 1),
-      new Preset("p1796628019392_16", "熟鸡扒", "prod", "冷藏", 2, "day", 1),
-      new Preset("p1796628020599_17", "蜂蜜水", "prod", "冷藏", 3, "day", 1),
-      new Preset("p1796628021697_18", "玉米粒罐头", "open", "冷藏", 2, "天", 1),
-      new Preset("p1796628022624_19", "柠檬糖水", "prod", "冷藏", 3, "day", 1),
-      new Preset("p1796628201631_20", "三明治可颂半成品", "prod", "冷藏", 3, "day", 1),
-      new Preset("p1796628204735_21", "披萨半成品", "prod", "冷藏", 2, "day", 1),
-      new Preset("p1796656208544_30", "不二可丝达馅料", "open", "冷藏", 7, "天", 1),
-      new Preset("p1796656231080_31", "蜜汁肉脯", "open", "冷冻", 7, "天", 1),
-      new Preset("p1796656245648_32", "甜甜圈", "open", "冷冻", 7, "天", 1),
-      new Preset("p1796656266048_33", "烤肠", "open", "冷藏", 3, "天", 1),
-      new Preset("p1796656364271_34", "芝士片", "open", "冷藏", 7, "天", 1),
-      new Preset("p1796656394543_35", "鸡扒", "open", "冷冻", 7, "天", 1),
-      new Preset("p1796656418223_36", "披萨酱", "open", "冷藏", 7, "天", 1),
-      new Preset("p1796656442542_37", "蜂蜜芥末酱", "open", "冷藏", 7, "天", 1),
-      new Preset("p1796656466414_38", "芥末酱", "open", "冷藏", 15, "天", 1),
-      new Preset("p1796656487126_39", "马苏里拉奶酪", "open", "冷藏", 7, "天", 1),
-      new Preset("p1796656501054_40", "沙拉酱", "open", "冷藏", 7, "天", 1),
-      new Preset("p1796656617821_42", "瀑布鸡扒半成品", "prod", "冷藏", 3, "day", 1),
-      new Preset("p1796657442168_67", "芥末奶油馅", "prod", "冷藏", 3, "day", 1),
-      new Preset("p1796657473984_69", "开心果奶油馅", "prod", "冷藏", 3, "day", 1),
-      });
+      Preset demoProd = new Preset("demo_prod", "示例·生产标签", "prod", "冷冻", 7, "day", 1);
+      Preset demoOpen = new Preset("demo_open", "示例·开封标签", "open", "冷藏", 3, "天", 1);
+      Preset demoDiy = new Preset("demo_diy", "示例·DIY 自由标签", "diy", "", 0, "", 1);
+      demoDiy.diyTitleShow = true;
+      demoDiy.diyItems.Add(new DiyRow { id = "dd1", kind = "row", text = "品名：{today} 烘焙示例" });
+      demoDiy.diyItems.Add(new DiyRow { id = "dd2", kind = "kv", label = "保质期", value = "7 天", text = "保质期：7 天" });
+      demoDiy.diyItems.Add(new DiyRow { id = "dd3", kind = "para", text = "储存方式：阴凉干燥处密封保存，开封后请尽快食用。" });
+      p.AddRange(new Preset[] { demoProd, demoOpen, demoDiy });
       return p;
     }
 
     public static List<LabelList> DefaultListLibrary()
     {
+      // 与内置示例配套：默认清单只放示例项，不再预填 26 个真实商品
       List<ListItem> items = new List<ListItem>();
-      string[] names = new string[] {
-        "贝果半成品", "蜂蜜坚果派半成品", "枫糖浆水", "蛋黄液", "蛋挞液", "熟鸡扒",
-        "蜂蜜水", "玉米粒罐头", "柠檬糖水", "三明治可颂半成品", "披萨半成品", "不二可丝达馅料",
-        "蜜汁肉脯", "甜甜圈", "烤肠", "芝士片", "鸡扒", "披萨酱", "蜂蜜芥末酱", "芥末酱",
-        "马苏里拉奶酪", "沙拉酱", "瀑布鸡扒半成品", "杏仁酱", "芥末奶油馅", "开心果奶油馅"
-      };
-      int[] qty = new int[] {
-        3, 2, 1, 1, 3, 3, 1, 1, 1, 1, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 1, 1, 1
-      };
-      for (int i = 0; i < names.Length; i++) items.Add(new ListItem(names[i], qty[i], true));
+      items.Add(new ListItem("示例·生产标签", 1, true));
+      items.Add(new ListItem("示例·开封标签", 1, true));
+      items.Add(new ListItem("示例·DIY 自由标签", 1, true));
       List<LabelList> lists = new List<LabelList>();
       lists.Add(new LabelList("list_daily", "日常清单", items));
       return lists;
@@ -480,6 +472,19 @@ namespace XingYeJiLabel
     {
       this.key = key; this.label = label; this.w = w; this.h = h;
     }
+  }
+
+  // 统一字库：排版页全局字体与 DIY 条目字体共用这一份列表，避免两处漂移。
+  // 手写/书法风格：华文行楷（STXINGKA.TTF）、楷体、隶书、华文隶书（STLITI）、华文新魏（STXINWEI），
+  // 中文版 Windows / Office 环境通常自带；若目标机未安装，
+  // GdiEngine.MakeFont 会捕获异常回退 SimSun，不会崩。
+  public static class FontCatalog
+  {
+    public static readonly string[] All = new string[] {
+      "宋体", "华文中宋", "思源宋体 Heavy", "黑体", "微软雅黑", "SimSun",
+      "华文行楷", "楷体", "隶书", "华文隶书", "华文新魏"
+    };
+    public const string Handwriting = "华文行楷";
   }
 
   public static class PaperCatalog

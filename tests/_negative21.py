@@ -9,11 +9,13 @@ main  = os.path.join(root, 'MainForm.cs')
 store = os.path.join(root, 'DataStore.cs')
 eng = os.path.join(root, 'Engine.cs')
 diy = os.path.join(root, 'DiyCards.cs')
+model = os.path.join(root, 'Model.cs')
 logic_bak = logic + '.ncbak'
 main_bak  = main + '.ncbak'
 store_bak = store + '.ncbak'
 eng_bak = eng + '.ncbak'
 diy_bak = diy + '.ncbak'
+model_bak = model + '.ncbak'
 
 def run_verify():
     p = subprocess.run(['powershell', '-ExecutionPolicy', 'Bypass', '-File',
@@ -27,12 +29,14 @@ def restore():
     shutil.copy(main_bak, main)
     shutil.copy(store_bak, store)
     shutil.copy(eng_bak, eng)
+    shutil.copy(model_bak, model)
 
 shutil.copy(logic, logic_bak)
 shutil.copy(main, main_bak)
 shutil.copy(store, store_bak)
 shutil.copy(eng, eng_bak)
 shutil.copy(diy, diy_bak)
+shutil.copy(model, model_bak)
 fails = []
 try:
     # 1) 对话框：去掉 EndEdit 与 kind 写入 → kind+commit 断言应变红
@@ -371,6 +375,10 @@ try:
     open(main, 'w', encoding='utf-8').write(s)
     l = open(logic, encoding='utf-8').read()
     l = l.replace('"txtTitleMirror", "txtStorageMirror", "txtByMirror"', '"no_such_mirror"')
+    l = l.replace('SyncMirrors(s as Control);   // sender=镜像框 → 镜像→主字段；其余 → 主字段→镜像',
+                  'SyncMirrors(c);')
+    l = l.replace('c.TextChanged += delegate(object s, EventArgs e)', 'c.TextChanged += delegate')
+    l = l.replace('private void SyncMirrors(Control source)', 'private void SyncMirrors()')
     open(logic, 'w', encoding='utf-8').write(l)
     out = run_verify()
     if 'VERIFY OK' in out:
@@ -489,7 +497,7 @@ try:
     l = open(logic, encoding='utf-8').read()
     l = l.replace('PresetEditForm.AskNew(this, t, AllGroups(), d, out ordProd, out ordOpen)',
                   'PresetEditForm.Ask(this, null, AllGroups(), d, out ordProd, out ordOpen)')
-    l = l.replace('if (fixedType != null) { typeRowLbl.Visible = false; type.Visible = false; }',
+    l = l.replace('typeRowLbl.Visible = false;\n      type.Visible = false;',
                   '// negative33: type row visible')
     l = l.replace('menu.Show(btnNewPreset, new Point(0, btnNewPreset.Height + 2));',
                   '// negative33: no menu show')
@@ -514,7 +522,9 @@ try:
     l = l.replace('else if (fixedType == "open") { w = 750; h = 660; }', 'else if (fixedType == "open") { w = 760; h = 660; }')
     l = l.replace('else if (fixedType == "prod") { w = 710; h = 580; }', 'else if (fixedType == "prod") { w = 720; h = 580; }')
     l = l.replace('else if (p != null) w = p.t == "open" ? 560 : (p.t == "diy" ? 700 : 520);', '// negative34: edit width not synced')
-    l = l.replace('ClientSize = new Size(diy ? 890 : (open ? 750 : 710), ClientSize.Height);', '// negative34: no width follow')
+    l = l.replace('fitW = diy ? 890 : (open ? 750 : 710);', '// negative34: no width follow')
+    l = l.replace('int w = fitW > 0 ? fitW : ClientSize.Width;', 'int w = ClientSize.Width;')
+    l = l.replace('chips.PerformLayout();', '// negative34: no load chips refit')
     l = l.replace('if (panelProdFields.Visible == wantProd && panelOpenFields.Visible == open) return;', '// negative34: no early exit')
     l = l.replace('Control host = panelProdFields.Parent;', 'Control host = null;')
     l = l.replace('this.Shown += delegate { FitDialogHeight(); };', '// negative34: no shown refit')
@@ -592,7 +602,7 @@ try:
     # 39) DIY 条目结构化升级（日期代号/显隐/spinner/标题开关）摘掉 → 断言应变红
     e = open(eng, encoding='utf-8').read()
     e = e.replace('if (!r.show) continue;', 'if (false) continue; // negative39')
-    e = e.replace('if (f.diyTitleShow && title.Length > 0)', 'if (f.diyTitleShow && false && title.Length > 0)')
+    e = e.replace('fp.diyTitleShow = f.diyTitleShow;', 'fp.diyTitleShow = false; // negative39')
     open(eng, 'w', encoding='utf-8').write(e)
     s = open(main, encoding='utf-8').read()
     open(main, 'w', encoding='utf-8').write(s)
@@ -736,7 +746,7 @@ try:
 
     # ---- case51：打印说明退回旧版 → 帮助断言变红 ----
     s = open(main, encoding='utf-8').read()
-    s = s.replace('【打印】先「+ 加入队列」并设置份数', 'negative51: old help')
+    s = s.replace('先「+ 加入队列」并设置份数', 'negative51: old help')
     open(main, 'w', encoding='utf-8').write(s)
     out = run_verify()
     if 'VERIFY OK' in out:
@@ -744,6 +754,621 @@ try:
     else:
         print('case51 变红 OK (help print guide)')
     restore()
+
+    # ---- case52：编辑 DIY 预设漏回写 diyTitleShow → 断言变红 ----
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('p.diyTitleShow = edited.diyTitleShow;', '// negative52: missing copyback')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case52: 期望变红但 VERIFY OK')
+    else:
+        print('case52 变红 OK (preset diy title show)')
+    restore()
+
+    # ---- case53：右栏编辑区退回可编辑 → 只读断言变红 ----
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('tb.ReadOnly = editLocked;', 'tb.ReadOnly = false; // negative53')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case53: 期望变红但 VERIFY OK')
+    else:
+        print('case53 变红 OK (readonly editor gate)')
+    restore()
+
+    # ---- case54：更新预设按钮退回常亮 → 按钮状态断言变红 ----
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('btnUpdatePreset.Enabled = unlocked && editorDirty && presetMode && p.t != "diy";',
+                  'btnUpdatePreset.Enabled = true; // negative54')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case54: 期望变红但 VERIFY OK')
+    else:
+        print('case54 变红 OK (right action buttons)')
+    restore()
+
+    # ---- case55：预览按钮退回两行含点阵 → 预览区断言变红 ----
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('MakeBtnBar(DockStyle.Bottom, 36, 4,', 'MakeBtnBar(DockStyle.Bottom, 64, 2,')
+    s = s.replace('MakeBtn("放大", 52, delegate { Zoom(0.1); }),',
+                  'MakeBtn("放大", 52, delegate { Zoom(0.1); }),\n        MakeBtn("203dpi 点阵预览", 120, null));')
+    open(main, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case55: 期望变红但 VERIFY OK')
+    else:
+        print('case55 变红 OK (no dot preview)')
+    restore()
+
+    # ---- case56：名称行退回普通 Panel 混排 → 水平对齐断言变红 ----
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('TableLayoutPanel nameRow = new TableLayoutPanel {', 'Panel nameRow = new Panel { // negative56')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case56: 期望变红但 VERIFY OK')
+    else:
+        print('case56 变红 OK (name row horizontal align)')
+    restore()
+
+    # ---- case57：字库移除手写体 → 字库断言变红 ----
+    m = open(model, encoding='utf-8').read()
+    m = m.replace('      "华文行楷"\n', '      // negative57: removed handwriting\n', 1)
+    m = m.replace('      "SimSun",\n      // negative57', '      "SimSun" // negative57', 1)
+    open(model, 'w', encoding='utf-8').write(m)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case57: 期望变红但 VERIFY OK')
+    else:
+        print('case57 变红 OK (font catalog handwriting)')
+    restore()
+
+    # ---- case58：DiyRow.Clone 漏复制 font → 模型/持久化断言变红 ----
+    m = open(model, encoding='utf-8').read()
+    m = m.replace('r.mm = mm; r.font = font;', 'r.mm = mm; // negative58')
+    open(model, 'w', encoding='utf-8').write(m)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case58: 期望变红但 VERIFY OK')
+    else:
+        print('case58 变红 OK (diy row clone font)')
+    restore()
+
+    # ---- case59：引擎 AddText 忽略条目字体 → 渲染断言 + 运行时断言变红 ----
+    e = open(eng, encoding='utf-8').read()
+    e = e.replace('e.xScale = xScale; e.para = para; e.font = string.IsNullOrEmpty(font) ? j.fontName : font;',
+                  'e.xScale = xScale; e.para = para; e.font = j.fontName; // negative59')
+    open(eng, 'w', encoding='utf-8').write(e)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case59: 期望变红但 VERIFY OK')
+    else:
+        print('case59 变红 OK (diy item font render)')
+    restore()
+
+    # ---- case60：引擎垂直居中失效 → 源码断言 + 运行时断言变红 ----
+    e = open(eng, encoding='utf-8').read()
+    e = e.replace('private static void CenterDiyVertically(LabelJob j, bool on)',
+                  'private static void CenterDiyVerticallyX(LabelJob j, bool on)')
+    open(eng, 'w', encoding='utf-8').write(e)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case60: 期望变红但 VERIFY OK')
+    else:
+        print('case60 变红 OK (diy vertical center render)')
+    restore()
+
+    # ---- case61：弹窗「+ 自定义条目」退回只加行 → 段落断言变红 ----
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('diyAddMenu.Items.Add("段落", null, delegate { diyCards.AddEntry(true); });',
+                  '// negative61: no paragraph')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case61: 期望变红但 VERIFY OK')
+    else:
+        print('case61 变红 OK (diy add paragraph)')
+    restore()
+
+    # ---- case62：Preset.Clone 漏 diyVCenter → 断言变红 ----
+    m = open(model, encoding='utf-8').read()
+    m = m.replace('p.diyVCenter = diyVCenter;', '// negative62: clone lost')
+    open(model, 'w', encoding='utf-8').write(m)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case62: 期望变红但 VERIFY OK')
+    else:
+        print('case62 变红 OK (diy vertical center clone)')
+    restore()
+
+    # ---- case63：默认项文案退回「跟随」 → 命名断言变红 ----
+    s = open(diy, encoding='utf-8').read()
+    s = s.replace('cmbFont.Items.Add("默认字体");', 'cmbFont.Items.Add("跟随");')
+    open(diy, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case63: 期望变红但 VERIFY OK')
+    else:
+        print('case63 变红 OK (diy default item labels)')
+    restore()
+
+    # ---- case64：选中 DIY 预设不切自由填写/漏带数据 → 断言变红 ----
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('f.diyVCenter = p.diyVCenter;', '// negative64: lost global style')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case64: 期望变红但 VERIFY OK')
+    else:
+        print('case64 变红 OK (diy preset to draft)')
+    restore()
+
+    # ---- case65：BuildFree 不再委托 BuildDiy → 渲染等价断言变红 ----
+    e = open(eng, encoding='utf-8').read()
+    e = e.replace('return BuildDiy(j, L, fp, scale);', 'return j; // negative65')
+    open(eng, 'w', encoding='utf-8').write(e)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case65: 期望变红但 VERIFY OK')
+    else:
+        print('case65 变红 OK (free diy delegates BuildDiy)')
+    restore()
+
+    # ---- case66：FreeData.Clone 漏 diyVCenter → 断言变红 ----
+    m = open(model, encoding='utf-8').read()
+    m = m.replace('d.diyVCenter = diyVCenter;', '// negative66: free clone lost')
+    open(model, 'w', encoding='utf-8').write(m)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case66: 期望变红但 VERIFY OK')
+    else:
+        print('case66 变红 OK (free diy clone style)')
+    restore()
+
+    # ---- case67：RefreshDiyGrid 退回只比 List 引用 → 示例/恢复断言变红 ----
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('if (diyCards.MatchesDraft(d.draft.diyRows)) return;',
+                  'if (object.ReferenceEquals(diyCards.Rows, d.draft.diyRows)) return; // negative67')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case67: 期望变红但 VERIFY OK')
+    else:
+        print('case67 变红 OK (diy sample/restore chain)')
+    restore()
+
+    # ---- case68：去掉 Click 共用入口 → 重复点同一预设无法恢复，断言变红 ----
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace("lstPresets.IndexFromPoint(me.Location) == lstPresets.SelectedIndex", "false")
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case68: 期望变红但 VERIFY OK')
+    else:
+        print('case68 变红 OK (preset click path)')
+    restore()
+
+    # ---- case69：LayoutCard 不按真实宽度重算段落高度 → 大片空白回归，断言变红 ----
+    d = open(diy, encoding='utf-8').read()
+    d = d.replace('if (Row.kind == "para") GrowEditor();', '// negative69: stale para height')
+    open(diy, 'w', encoding='utf-8').write(d)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case69: 期望变红但 VERIFY OK')
+    else:
+        print('case69 变红 OK (para height recompute)')
+    restore()
+
+    # ---- case70：字号/对齐下拉宽度退回窄值 → 显示不全回归，断言变红 ----
+    d = open(diy, encoding='utf-8').read()
+    d = d.replace('row.mm : 0), Width = 56,', 'row.mm : 0), Width = 40,')
+    d = d.replace('Width = 78, Margin', 'Width = 60, Margin')
+    open(diy, 'w', encoding='utf-8').write(d)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case70: 期望变红但 VERIFY OK')
+    else:
+        print('case70 变红 OK (diy toolbar widths)')
+    restore()
+
+    # ---- case71：stack 宽度不预留滚动条宽 → v/h 滚动条打架回归，滚动状态机断言变红 ----
+    d = open(diy, encoding='utf-8').read()
+    d = d.replace('int sw = ClientSize.Width - barW;', 'int sw = ClientSize.Width;')
+    open(diy, 'w', encoding='utf-8').write(d)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case71: 期望变红但 VERIFY OK')
+    else:
+        print('case71 变红 OK (diy scroll state machine)')
+    restore()
+
+    # ---- case72：ApplyDiyHeight 不补偿横向滚动条 → panelDiy 高度 17px 抖动回归，断言变红 ----
+    d = open(main, encoding='utf-8').read()
+    d = d.replace('if (content.HorizontalScroll.Visible) ch += SystemInformation.HorizontalScrollBarHeight;',
+                  '// negative72: no hscroll compensation')
+    open(main, 'w', encoding='utf-8').write(d)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case72: 期望变红但 VERIFY OK')
+    else:
+        print('case72 变红 OK (diy height hscroll compensation)')
+    restore()
+
+    # ---- case73：卡片视觉区隔全部撤掉（描边/浅色条/浅灰画布/间距）→ 区隔断言变红 ----
+    d = open(diy, encoding='utf-8').read()
+    d = d.replace('e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);', '; // negative73: no card border')
+    d = d.replace('header.BackColor = Color.FromArgb(219, 231, 244);', '// negative73: no header tint')
+    d = d.replace('BackColor = Color.FromArgb(242, 244, 247);', 'BackColor = Color.White;')
+    open(diy, 'w', encoding='utf-8').write(d)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case73: 期望变红但 VERIFY OK')
+    else:
+        print('case73 变红 OK (diy card separation)')
+    restore()
+
+    # ---- case74：＋日期按钮移除 → 工具栏排序断言（btnDate 位置）变红 ----
+    d = open(diy, encoding='utf-8').read()
+    d = d.replace('header.Controls.Add(btnDate);', '// negative74: date btn removed')
+    open(diy, 'w', encoding='utf-8').write(d)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case74: 期望变红但 VERIFY OK')
+    else:
+        print('case74 变红 OK (diy toolbar order)')
+    restore()
+
+    # ---- case75：品名输入框列退回 Percent 100 → 定宽断言变红 ----
+    d = open(logic, encoding='utf-8').read()
+    d = d.replace('nameRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 280));',
+                  'nameRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));')
+    open(logic, 'w', encoding='utf-8').write(d)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case75: 期望变红但 VERIFY OK')
+    else:
+        print('case75 变红 OK (dialog name width cap)')
+    restore()
+
+    # ---- case76：字库手写体撤掉 → 字库断言变红 ----
+    d = open(model, encoding='utf-8').read()
+    d = d.replace('"华文行楷", "楷体", "隶书", "华文隶书", "华文新魏"', '"华文行楷"')
+    open(model, 'w', encoding='utf-8').write(d)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case76: 期望变红但 VERIFY OK')
+    else:
+        print('case76 变红 OK (font catalog handwriting)')
+    restore()
+
+    # ---- case77：ReadOnly 切换不重排 → 解锁后工具栏高度 0 回归，断言变红 ----
+    d = open(diy, encoding='utf-8').read()
+    d = d.replace('        // 要等最大化触发 Resize 才把工具栏刷出来（用户实测）。\n        LayoutCards(false, true);',
+                  '        // 要等最大化触发 Resize 才把工具栏刷出来（用户实测）。')
+    open(diy, 'w', encoding='utf-8').write(d)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case77: 期望变红但 VERIFY OK')
+    else:
+        print('case77 变红 OK (diy unlock relayout)')
+    restore()
+
+    # ---- case78：工具栏高度缓存撤掉（每次都 400px 实排往返）→ 断言变红 ----
+    d = open(diy, encoding='utf-8').read()
+    d = d.replace('if (headerW != iw || headerVis != header.Visible)', 'if (true)')
+    open(diy, 'w', encoding='utf-8').write(d)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case78: 期望变红但 VERIFY OK')
+    else:
+        print('case78 变红 OK (diy header height cache)')
+    restore()
+
+    # ---- case79：WS_EX_COMPOSITED 撤掉 → 合成抗闪断言变红 ----
+    d = open(diy, encoding='utf-8').read()
+    d = d.replace('cp.ExStyle |= 0x02000000;', '// negative79: no composited style')
+    open(diy, 'w', encoding='utf-8').write(d)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case79: 期望变红但 VERIFY OK')
+    else:
+        print('case79 变红 OK (diy composited)')
+    restore()
+
+    # ---- case80：header 测量期间不 SuspendLayout → 断言变红 ----
+    d = open(diy, encoding='utf-8').read()
+    d = d.replace('header.SuspendLayout();', '// negative80: no header suspend')
+    open(diy, 'w', encoding='utf-8').write(d)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case80: 期望变红但 VERIFY OK')
+    else:
+        print('case80 变红 OK (diy header suspend layout)')
+    restore()
+
+    # ---- case81：帮助打印说明退回单块 TextBox → 分区排版断言变红 ----
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('helpBox.AutoScrollMinSize = new Size(0, hy);', '// negative81: no scroll help box')
+    open(main, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case81: 期望变红但 VERIFY OK')
+    else:
+        print('case81 变红 OK (help print guide layout)')
+    restore()
+
+    # ---- case82：内置示例不是 3 个 → 示例标签断言变红 ----
+    m = open(model, encoding='utf-8').read()
+    m = m.replace('p.AddRange(new Preset[] { demoProd, demoOpen, demoDiy });',
+                  'p.AddRange(new Preset[] { demoProd, demoOpen, demoDiy, demoProd });')
+    open(model, 'w', encoding='utf-8').write(m)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case82: 期望变红但 VERIFY OK')
+    else:
+        print('case82 变红 OK (builtin demo count)')
+    restore()
+
+    # ---- case83：恢复 presets 为空时自动回填 → 清空尊重断言变红 ----
+    s = open(store, encoding='utf-8').read()
+    s = s.replace('// if (d.presets.Count == 0) d.presets = AppData.BuiltinPresets();',
+                  'if (d.presets.Count == 0) d.presets = AppData.BuiltinPresets();')
+    open(store, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case83: 期望变红但 VERIFY OK')
+    else:
+        print('case83 变红 OK (no auto refill presets)')
+    restore()
+
+    # ---- case84：弹窗键值对菜单撤掉 → 断言变红 ----
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('diyAddMenu.Items.Add("键值对", null, delegate { diyCards.AddKv(); });',
+                  '// negative84: no kv menu')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case84: 期望变红但 VERIFY OK')
+    else:
+        print('case84 变红 OK (diy kv menu)')
+    restore()
+
+    # ---- case85：键值对换行不压缩 → 单行输出断言变红 ----
+    m = open(model, encoding='utf-8').read()
+    m = m.replace('.Replace("\\r\\n", " ").Replace("\\r", " ").Replace("\\n", " ")', '')
+    open(model, 'w', encoding='utf-8').write(m)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case85: 期望变红但 VERIFY OK')
+    else:
+        print('case85 变红 OK (diy kv single line)')
+    restore()
+
+    # ---- case86：编辑清单名称输入框退回铺满整行 → 断言变红 ----
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('nameRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 280));',
+                  'nameRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case86: 期望变红但 VERIFY OK')
+    else:
+        print('case86 变红 OK (list edit name width)')
+    restore()
+
+    # ---- case87：右下角品名标题退回「品名 / 标题」 → 断言变红 ----
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('OrderRow(prodTable, 0, "品名", txtTitle', 'OrderRow(prodTable, 0, "品名 / 标题", txtTitle')
+    open(main, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case87: 期望变红但 VERIFY OK')
+    else:
+        print('case87 变红 OK (editor name caption)')
+    restore()
+
+    # ---- case88：预设字段行退回逐行 FitSize（字号/粗细不一）→ 断言变红 ----
+    e = open(eng, encoding='utf-8').read()
+    e = e.replace('double size = unifiedSize;',
+                  'double size = FitSize(line, rowSize, textW / Math.Max(0.2, sx), j.fontName, rowBold);')
+    open(eng, 'w', encoding='utf-8').write(e)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case88: 期望变红但 VERIFY OK')
+    else:
+        print('case88 变红 OK (preset unified size)')
+    restore()
+
+    # ---- case89：字段行粗细写死非跟随排版设置 → 断言变红 ----
+    e = open(eng, encoding='utf-8').read()
+    e = e.replace('size, rowBold, 0, sx, false);', 'size, false, 0, sx, false);')
+    open(eng, 'w', encoding='utf-8').write(e)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case89: 期望变红但 VERIFY OK')
+    else:
+        print('case89 变红 OK (preset weight follows layout)')
+    restore()
+
+    # ---- case90：竖版 DIY 不做整体旋转 → 断言变红 ----
+    e = open(eng, encoding='utf-8').read()
+    e = e.replace('if (p.diyOrient != "portrait") return BuildDiyCore(j, L, p, scale);',
+                  'return BuildDiyCore(j, L, p, scale); // negative90')
+    open(eng, 'w', encoding='utf-8').write(e)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case90: 期望变红但 VERIFY OK')
+    else:
+        print('case90 变红 OK (diy portrait rotate)')
+    restore()
+
+    # ---- case91：竖版文字不跟随旋转 90° → 断言变红 ----
+    e = open(eng, encoding='utf-8').read()
+    e = e.replace('g.RotateTransform(el.rotate);', '// negative91: no text rotation')
+    open(eng, 'w', encoding='utf-8').write(e)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case91: 期望变红但 VERIFY OK')
+    else:
+        print('case91 变红 OK (diy portrait text rotation)')
+    restore()
+
+    # ---- case92：DataStore 不读回 diyOrient → 断言变红 ----
+    s = open(store, encoding='utf-8').read()
+    s = s.replace('p.diyOrient = Json.Str(Json.Get(o, "diyOrient")) == "portrait" ? "portrait" : "landscape";',
+                  'p.diyOrient = "landscape"; // negative92')
+    open(store, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case92: 期望变红但 VERIFY OK')
+    else:
+        print('case92 变红 OK (diy orient persistence)')
+    restore()
+
+    # ---- case93：预览旋转显示开关撤掉 → 断言变红 ----
+    s = open(main, encoding='utf-8').read()
+    s = s.replace('MakeBtn("旋转 90°", 72, delegate { TogglePreviewRotate(); }));',
+                  'MakeBtn("适应", 52, delegate { ZoomFit(); }));')
+    open(main, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case93: 期望变红但 VERIFY OK')
+    else:
+        print('case93 变红 OK (preview rotate toggle)')
+    restore()
+
+    # ---- case94：编辑预设回写漏掉 diyOrient → 断言变红 ----
+    s = open(logic, encoding='utf-8').read()
+    s = s.replace('p.diyOrient = edited.diyOrient;   // 横版/竖版也要回写，否则编辑保存后方向永远不变',
+                  '')
+    open(logic, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case94: 期望变红但 VERIFY OK')
+    else:
+        print('case94 变红 OK (edit preset orient copyback)')
+    restore()
+
+    # ---- case95：存为预设（源=预设）漏掉 diyOrient → 断言变红 ----
+    s = open(logic, encoding='utf-8').read()
+    s = s.replace('np.diyOrient = src.diyOrient;   // 横版/竖版随预设带走', '')
+    open(logic, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case95: 期望变红但 VERIFY OK')
+    else:
+        print('case95 变红 OK (save-as from preset orient)')
+    restore()
+
+    # ---- case96：存为预设（源=自由草稿）漏掉 diyOrient → 断言变红 ----
+    s = open(logic, encoding='utf-8').read()
+    s = s.replace('np.diyOrient = d.draft.diyOrient;   // 横版/竖版随草稿带走', '')
+    open(logic, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case96: 期望变红但 VERIFY OK')
+    else:
+        print('case96 变红 OK (save-as from draft orient)')
+    restore()
+
+    # ---- case97：新增 DIY 预设后不把数据带入草稿 → 断言变红 ----
+    s = open(logic, encoding='utf-8').read()
+    s = s.replace('if (p.t == "diy") SyncDiyPresetToDraft(p);', '')
+    open(logic, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case97: 期望变红但 VERIFY OK')
+    else:
+        print('case97 变红 OK (new diy preset draft sync)')
+    restore()
+
+    # ---- case98：预览旋转方向改回顺时针（与竖版输出不一致、上下颠倒）→ 断言变红 ----
+    s = open(logic, encoding='utf-8').read()
+    s = s.replace('RotateFlipType.Rotate270FlipNone', 'RotateFlipType.Rotate90FlipNone')
+    open(logic, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case98: 期望变红但 VERIFY OK')
+    else:
+        print('case98 变红 OK (preview rotate direction)')
+    restore()
+
+    # ---- case99：弹窗预览旋转 90° 按钮撤掉 → 断言变红 ----
+    s = open(logic, encoding='utf-8').read()
+    s = s.replace('btnPrevRotate.Click += delegate { dialogRotate = !dialogRotate; RefreshDialogPreview(); };',
+                  '')
+    open(logic, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case99: 期望变红但 VERIFY OK')
+    else:
+        print('case99 变红 OK (dialog preview rotate)')
+    restore()
+
+    # ---- case100：工具栏测量前恢复 header.SuspendLayout（挂起中 PerformLayout 空操作
+    #      → 运行中新加卡片带上 ~75px 空白工具栏）→ 断言变红 ----
+    s = open(diy, encoding='utf-8').read()
+    s = s.replace('header.SetBounds(1, 1, iw, 400);',
+                  'header.SuspendLayout(); header.SetBounds(1, 1, iw, 400);')
+    open(diy, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case100: 期望变红但 VERIFY OK')
+    else:
+        print('case100 变红 OK (header measure suspend)')
+    restore()
+
+    # ---- case101：弹窗 chips 预留行撤掉 Shown 真实收高 → 断言变红 ----
+    s = open(logic, encoding='utf-8').read()
+    s = s.replace('diyEditor.RowStyles[1].Height = realChipsH + 4;',
+                  'diyEditor.RowStyles[1].Height = chips.Height + 4;')
+    open(logic, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case101: 期望变红但 VERIFY OK')
+    else:
+        print('case101 变红 OK (dialog chips real height)')
+    restore()
+    # ---- case102：撤掉开封保质期独立设置持久化（更新预设写回）→ 断言变红 ----
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('if (ParseShelf(d.presetState.openShelf, out osn, out osu)) { p.openShelf = osn; p.openUnit = osu; }',
+                  '// negative102: openShelf not persisted')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case102: 期望变红但 VERIFY OK')
+    else:
+        print('case102 变红 OK (openShelf persist)')
+    restore()
+    # 103) 摘掉三处打印门禁 → 授权断言应变红
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('if (!EnsureCanPrint()) return;', '// negative103: no gate')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case103: 期望变红但 VERIFY OK')
+    else:
+        print('case103 变红 OK (license print gates)')
+    restore()
+    # 104) 清空公钥（授权验签失效）→ 授权断言应变红（License.cs 不在全局备份列表，单独备份还原）
+    licpath = os.path.join(root, 'License.cs')
+    licbak = licpath + '.ncbak'
+    shutil.copy(licpath, licbak)
+    s = open(licpath, encoding='utf-8').read()
+    s = s.replace('public const string PublicKeyXml =\n    "<RSAKeyValue><Modulus>rr0DxROZaIPv2HSnqwXiKLm7AtGMocqUDRYsdLEo5PYOMmr5uzTMOYjqyDFuolvdFwFkR0/W0f/QFPqNBFtsrBJFZ3tVrtazlEYJhJ5j/eCiEBj7OSjlOlZ3sniQsqTG/oQTDRqJpKWXT9FnlsPbnmEZa2oIQjAW05T5vbhkN48RQ/P9ayEYfU+oQS2cOipQnU41947MXMUvTTTaFXc6qmHEzzR26tDKuJ7omTc7qqGTrli1zU8p9L/+IFPP8AIMOBwwElsgvqiJQW2fzvshzfuWwr/NF/l2vv+Fs9ktxIh1QDiKSbUcq5DQh1VVBCYUHihJlZs2ZsfKkqRZFsBGwQ==</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";',
+                  'public const string PublicKeyXml = "";   // negative104: no key')
+    open(licpath, 'w', encoding='utf-8').write(s)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case104: 期望变红但 VERIFY OK')
+    else:
+        print('case104 变红 OK (public key stripped)')
+    shutil.copy(licbak, licpath)
+    os.remove(licbak)
+    restore()
+
     shutil.copy(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29', os.path.join(root, 'WheelNumeric.cs'))
     os.remove(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29')
 finally:
@@ -757,7 +1382,7 @@ finally:
         shutil.copy(theme + '.ncbak19', theme)
         os.remove(theme + '.ncbak19')
     restore()
-    for f in (logic_bak, main_bak, store_bak, eng_bak, diy_bak):
+    for f in (logic_bak, main_bak, store_bak, eng_bak, diy_bak, model_bak):
         if os.path.exists(f):
             os.remove(f)
 
@@ -768,4 +1393,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：51 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：104 个 case 全部证明会变红，还原后复绿')

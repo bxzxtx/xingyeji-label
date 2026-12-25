@@ -16,6 +16,9 @@ namespace XingYeJiLabel
 
     private void BindAll()
     {
+      // 老数据若停在 DIY 预设的预设模式，启动时也归一到「自由填写 → DIY 自定义行」
+      Preset initP = LabelBuilder.FindPreset(d, d.activePresetId);
+      if (initP != null && initP.t == "diy") SyncDiyPresetToDraft(initP);
       updating = true;
       BindEditor();
       BindLayout();
@@ -33,12 +36,50 @@ namespace XingYeJiLabel
 
     // ---------------- 编辑锁 ----------------
 
-    // 编辑/删除按钮的统一开关（菜单入口在方法内另有守卫，双保险）
+    // 编辑锁总开关：锁定 = 右栏编辑区只读展示信息；解锁 = 进入编辑模式，
+    // 可改内容并按状态启用「更新预设 / 编辑预设 / 存为预设 / 删除预设」。
     private void ApplyLock()
     {
       foreach (Control c in editGated) c.Enabled = !editLocked;
+      foreach (Control c in editorReadonlyGated)
+      {
+        TextBox tb = c as TextBox;
+        if (tb == null) continue;
+        tb.ReadOnly = editLocked;
+        tb.BorderStyle = editLocked ? BorderStyle.None : BorderStyle.FixedSingle;
+      }
+      foreach (Control c in editorEnableGated) c.Enabled = !editLocked;
+      if (diyCards != null) diyCards.ReadOnly = editLocked;
+      if (editorHint != null)
+        editorHint.Text = editLocked
+          ? "当前只读：点顶部「编辑 → 解锁编辑」后可修改内容、更新或另存预设。"
+          : "已解锁编辑：修改后可点「更新预设」写回当前预设，或「存为预设」另存新标签。";
+      if (editLocked) editorDirty = false;
       if (miUnlock != null)
         miUnlock.Text = editLocked ? "解锁编辑（当前已锁定）" : "锁定编辑";
+      RefreshActionButtons();
+    }
+
+    // 右栏底部按钮按「锁定态 / 编辑态 / 是否有改动 / 当前模式」动态启用
+    private void RefreshActionButtons()
+    {
+      if (btnUpdatePreset == null || d == null) return;
+      // 选中 DIY 预设后右栏会切到「自由填写 → DIY 自定义行」，但左侧仍选中该预设，
+      // 编辑预设/删除预设应继续针对它可用；「更新预设」仍仅对生产/开封预设开放
+      Preset p = LabelBuilder.FindPreset(d, d.activePresetId);
+      bool unlocked = !editLocked;
+      bool presetMode = p != null;
+      btnUpdatePreset.Enabled = unlocked && editorDirty && presetMode && p.t != "diy";
+      btnEditPreset2.Enabled = unlocked && presetMode;
+      btnSaveAsPreset.Enabled = unlocked;
+      btnDelPreset2.Enabled = unlocked && presetMode;
+    }
+
+    private void MarkEditorDirty()
+    {
+      if (updating || editLocked) return;
+      editorDirty = true;
+      RefreshActionButtons();
     }
 
     // 编辑类操作的入口守卫：锁定时提示并拒绝
@@ -52,39 +93,15 @@ namespace XingYeJiLabel
 
     private void WireEditorChanges()
     {
-      lstPresets.SelectedIndexChanged += delegate
+      // 选中项变化（键盘/不同项点击）与鼠标点击各接一条：ListBox 重复点同一个已选中项
+      // 不会触发 SelectedIndexChanged，而那正是「点示例后想点回原标签恢复条目」的动作
+      // （用户实测恢复不过来）。两条路径汇入同一入口，重复执行由 DiyDraftMatchesPreset 幂等拦截。
+      // 用 MouseClick 并要求命中已选中项：点列表空白处不算「重选」，避免误把草稿重置。
+      lstPresets.SelectedIndexChanged += delegate { OnPresetSelected(); };
+      lstPresets.MouseClick += delegate(object ms, MouseEventArgs me)
       {
-        if (updating || lstPresets.SelectedIndex < 0 || lstPresets.SelectedIndex >= visiblePresets.Count) return;
-        Preset p = visiblePresets[lstPresets.SelectedIndex];
-        if (p.id == d.activePresetId) return;
-        // 先收集旧预设的编辑值，再切换，避免旧值写进新预设状态
-        CollectEditor();
-        d.activePresetId = p.id;
-        if (p.t == "diy")
-        {
-          if (p.diyItems != null && p.diyItems.Count > 0)
-          {
-            // 真自由 DIY：预设自带条目 → 保持预设模式，预览/打印走 DIY 渲染
-            d.mode = "preset";
-          }
-          else
-          {
-            // 空白 DIY：切到自由填写（DIY 行），从零开始
-            d.mode = "free";
-            d.draft.freeLayout = "diy";
-            d.draft.diyRows.Clear();
-            d.draft.diyTitle = p.name;
-            d.draft.qty = Math.Max(1, Math.Min(99, p.qty));
-          }
-        }
-        else
-        {
-          d.mode = "preset";
-        }
-        lastPresetId = "";
-        BindEditor();
-        RefreshPreview();
-        Save();
+        if (me.Clicks > 0 && lstPresets.IndexFromPoint(me.Location) == lstPresets.SelectedIndex)
+          OnPresetSelected();
       };
 
       List<Control> editFields = new List<Control>(new Control[] {
@@ -100,11 +117,16 @@ namespace XingYeJiLabel
       }
       foreach (Control c in editFields)
       {
-        c.TextChanged += delegate
+        // 注意不能用循环变量 c 当触发源：C# 3.0 的 foreach 变量被所有闭包共享，
+        // 每个 handler 里的 c 都指向列表最后一个控件（txtDiyTitle）——在镜像框打字时
+        // source 永远判不中镜像，走「主→镜像」分支把刚输入的字符抹掉（光标跳回开头）。
+        // 必须用事件 sender 拿真正的触发控件。
+        c.TextChanged += delegate(object s, EventArgs e)
         {
           if (updating || mirrorSyncing) return;
-          SyncMirrors();
+          SyncMirrors(s as Control);   // sender=镜像框 → 镜像→主字段；其余 → 主字段→镜像
           CollectEditor();
+          MarkEditorDirty();
           RefreshPreview();
         };
         c.Leave += delegate
@@ -121,9 +143,60 @@ namespace XingYeJiLabel
         {
           if (updating) return;
           CollectEditor();
+          MarkEditorDirty();
           RefreshPreview();
         };
       }
+    }
+
+    // 预设列表选中入口（SelectedIndexChanged 与 Click 共用，Click 覆盖「重复点同一已选项」）
+    private void OnPresetSelected()
+    {
+      if (updating || lstPresets.SelectedIndex < 0 || lstPresets.SelectedIndex >= visiblePresets.Count) return;
+      Preset p = visiblePresets[lstPresets.SelectedIndex];
+      if (p.id == d.activePresetId)
+      {
+        // 重复点同一个 DIY 预设：若草稿已偏离预设（如点了「示例」），重新载入该标签，
+        // 让用户能一键恢复原条目（用户实测：点示例后恢复不过来）。草稿与预设一致时不动作，
+        // 避免无谓重建；非 DIY 预设保持不动。
+        if (p.t != "diy" || DiyDraftMatchesPreset(p)) return;
+        SyncDiyPresetToDraft(p);
+        lastPresetId = "";
+        BindEditor();
+        RefreshPreview();
+        Save();
+        return;
+      }
+      // 先收集旧预设的编辑值，再切换，避免旧值写进新预设状态
+      CollectEditor();
+      d.activePresetId = p.id;
+      if (p.t == "diy") SyncDiyPresetToDraft(p);
+      else d.mode = "preset";
+      lastPresetId = "";
+      BindEditor();
+      RefreshPreview();
+      Save();
+    }
+
+    // 选中 DIY 预设 → 右下角切到「自由填写 → DIY 自定义行」，
+    // 并把标题、条目、打印标题与全局排版整份带入草稿（预览/打印与预设完全一致）
+    private void SyncDiyPresetToDraft(Preset p)
+    {
+      if (p == null || p.t != "diy") return;
+      d.mode = "free";
+      FreeData f = d.draft;
+      f.freeLayout = "diy";
+      f.diyTitle = p.name;
+      f.diyTitleShow = p.diyTitleShow;
+      f.diyOrient = p.diyOrient;
+      f.diyCenter = p.diyCenter;
+      f.diyVCenter = p.diyVCenter;
+      f.diyVert = p.diyVert;
+      f.diyBold = p.diyBold;
+      f.diyMm = p.diyMm;
+      f.diyRows.Clear();
+      if (p.diyItems != null)
+        foreach (DiyRow dr in p.diyItems) f.diyRows.Add(dr.Clone());
     }
 
     private void BindEditor()
@@ -175,6 +248,14 @@ namespace XingYeJiLabel
       cbFreeBorder.Checked = f.border;
       txtDiyTitle.Text = f.diyTitle;
       chkDiyTitleShow.Checked = f.diyTitleShow;
+      cmbBFreeOrient.SelectedIndex = f.diyOrient == "portrait" ? 1 : 0;
+      chkBFreeHCenter.Checked = f.diyCenter;
+      chkBFreeVCenter.Checked = f.diyVCenter;
+      chkBFreeVert.Checked = f.diyVert;
+      chkBFreeBold.Checked = f.diyBold;
+      numBFreeMm.Value = (decimal)(f.diyMm > 20 ? 20 : (f.diyMm < 0 ? 0 : f.diyMm));
+      editorDirty = false;
+      RefreshActionButtons();
       updating = prevUpdating;
     }
 
@@ -212,6 +293,15 @@ namespace XingYeJiLabel
 
     private void SyncMirrors()
     {
+      SyncMirrors(null);
+    }
+
+    // source=触发 TextChanged 的控件：null（BindEditor 回填后）或主字段 → 主字段→镜像；
+    // 是镜像框本身 → 镜像→主字段。此前只做 主→镜像 单向同步：在开封标签右下角的
+    // 品名/储存方式/填写人镜像框里打字，第一个字符就被主字段旧值覆盖回去，
+    // 表现为「开封标签改不了数据，修改自动变回原样」（生产/DIY 编辑的是主字段所以正常）。
+    private void SyncMirrors(Control source)
+    {
       if (mirrorTitle == null || mirrorStorage == null || mirrorBy == null)
       {
         Control[] all = Controls.Find("txtTitleMirror", true);
@@ -224,9 +314,21 @@ namespace XingYeJiLabel
       mirrorSyncing = true;
       try
       {
-        if (mirrorTitle != null && mirrorTitle.Text != txtTitle.Text) mirrorTitle.Text = txtTitle.Text;
-        if (mirrorStorage != null && mirrorStorage.Text != txtStorage.Text) mirrorStorage.Text = txtStorage.Text;
-        if (mirrorBy != null && mirrorBy.Text != txtBy.Text) mirrorBy.Text = txtBy.Text;
+        if (source == mirrorTitle)
+        {
+          if (txtTitle.Text != mirrorTitle.Text) txtTitle.Text = mirrorTitle.Text;
+        }
+        else if (mirrorTitle != null && mirrorTitle.Text != txtTitle.Text) mirrorTitle.Text = txtTitle.Text;
+        if (source == mirrorStorage)
+        {
+          if (txtStorage.Text != mirrorStorage.Text) txtStorage.Text = mirrorStorage.Text;
+        }
+        else if (mirrorStorage != null && mirrorStorage.Text != txtStorage.Text) mirrorStorage.Text = txtStorage.Text;
+        if (source == mirrorBy)
+        {
+          if (txtBy.Text != mirrorBy.Text) txtBy.Text = mirrorBy.Text;
+        }
+        else if (mirrorBy != null && mirrorBy.Text != txtBy.Text) mirrorBy.Text = txtBy.Text;
       }
       finally { mirrorSyncing = false; }
     }
@@ -260,6 +362,8 @@ namespace XingYeJiLabel
         content.Update();
       }
       updating = prev;
+      editorDirty = false;
+      RefreshActionButtons();
       RefreshPreview();
       Save();
     }
@@ -333,6 +437,12 @@ namespace XingYeJiLabel
         f.freeLayout = rbDiy.Checked ? "diy" : "classic";
         f.diyTitle = txtDiyTitle.Text;
         f.diyTitleShow = chkDiyTitleShow.Checked;
+        f.diyOrient = cmbBFreeOrient.SelectedIndex == 1 ? "portrait" : "landscape";
+        f.diyCenter = chkBFreeHCenter.Checked;
+        f.diyVCenter = chkBFreeVCenter.Checked;
+        f.diyVert = chkBFreeVert.Checked;
+        f.diyBold = chkBFreeBold.Checked;
+        f.diyMm = (double)numBFreeMm.Value;
         CollectDiy();
       }
       d.draft.qty = 1;   // 加入队列固定 1 份，份数在打印队列里改
@@ -513,6 +623,10 @@ namespace XingYeJiLabel
       PresetValues v = d.presetState;
       string today = DateUtil.Today();
       string shelfText = DateUtil.ShelfText(p.shelf, p.unit);
+      // 开封保质期：预设里单独设置过（openShelf>0）用自己的，否则跟随保质期
+      string openShelfText = p.openShelf > 0 ? DateUtil.ShelfText(p.openShelf, p.openUnit) : shelfText;
+      int openN = p.openShelf > 0 ? p.openShelf : p.shelf;
+      string openU = p.openShelf > 0 ? p.openUnit : p.unit;
       v.title = p.name;
       v.prodDate = today;
       v.shelf = shelfText;
@@ -520,8 +634,8 @@ namespace XingYeJiLabel
       v.storage = p.storage;
       v.by = p.by;
       v.openDate = today;
-      v.openShelf = shelfText;
-      v.openExpiry = DateUtil.AddSpan(today, p.shelf, p.unit);
+      v.openShelf = openShelfText;
+      v.openExpiry = DateUtil.AddSpan(today, openN, openU);
       // 原始生产日期/原始保质期默认留空：给手写原材料信息用，空值不打印
       v.origProdDate = "";
       v.origShelf = "";
@@ -534,11 +648,14 @@ namespace XingYeJiLabel
       PresetValues v = new PresetValues();
       string today = DateUtil.Today();
       string shelfText = DateUtil.ShelfText(p.shelf, p.unit);
+      string openShelfText = p.openShelf > 0 ? DateUtil.ShelfText(p.openShelf, p.openUnit) : shelfText;
+      int openN = p.openShelf > 0 ? p.openShelf : p.shelf;
+      string openU = p.openShelf > 0 ? p.openUnit : p.unit;
       v.title = p.name; v.prodDate = today; v.shelf = shelfText;
       v.expiry = DateUtil.AddSpan(today, p.shelf, p.unit);
       v.storage = p.storage; v.by = p.by;
-      v.openDate = today; v.openShelf = shelfText;
-      v.openExpiry = DateUtil.AddSpan(today, p.shelf, p.unit);
+      v.openDate = today; v.openShelf = openShelfText;
+      v.openExpiry = DateUtil.AddSpan(today, openN, openU);
       // 原始生产日期/原始保质期默认留空：这是给手写原材料信息用的，标签上空值不打印
       v.origProdDate = ""; v.origShelf = "";
       return v;
@@ -907,13 +1024,37 @@ namespace XingYeJiLabel
     private void RefreshDiyGrid()
     {
       if (diyCards == null) return;
-      // 卡片直接改绑定的 DiyRow 对象，同一 List 无需重建；
-      // 切经典/DIY 时重建整个卡片树会多一轮销毁/重绘（抖动诱因）
-      if (object.ReferenceEquals(diyCards.Rows, d.draft.diyRows)) return;
+      // 卡片直接改绑定的 DiyRow 对象：卡片与列表仍一一对应时无需重建
+      // （切经典/DIY 时重建整个卡片树会多一轮销毁/重绘，抖动诱因）。
+      // 但 FillDiySample（示例）/SyncDiyPresetToDraft（选中 DIY 预设）都是原地 Clear+Add
+      // 换成新 row 对象——只比 List 引用会漏掉这种「同 List、内容已换」的外部改动，
+      // 导致预览已是示例而卡片区还是旧条目、重选预设也恢复不回来（用户实测）。
+      // 因此比对「每张卡片绑定的 row 对象」与列表元素是否逐位相同：任一被替换就重建。
+      if (diyCards.MatchesDraft(d.draft.diyRows)) return;
       bool prevUpdating = updating;
       updating = true;
       diyCards.SetData(d.draft.diyRows);
       updating = prevUpdating;
+    }
+
+    // 草稿 DIY 内容是否与预设一致（重复点选同一个 DIY 预设时判断要不要重新载入）
+    private bool DiyDraftMatchesPreset(Preset p)
+    {
+      FreeData f = d.draft;
+      if (f.freeLayout != "diy" || f.diyTitle != p.name || f.diyTitleShow != p.diyTitleShow ||
+          f.diyOrient != p.diyOrient ||
+          f.diyCenter != p.diyCenter || f.diyVCenter != p.diyVCenter || f.diyVert != p.diyVert ||
+          f.diyBold != p.diyBold || f.diyMm != p.diyMm) return false;
+      int na = f.diyRows.Count, nb = p.diyItems == null ? 0 : p.diyItems.Count;
+      if (na != nb) return false;
+      for (int i = 0; i < na; i++)
+      {
+        DiyRow a = f.diyRows[i], b = p.diyItems[i];
+        if (a.kind != b.kind || a.text != b.text || a.rightOn != b.rightOn || a.right != b.right ||
+            a.font != b.font || a.mm != b.mm || a.bold != b.bold || a.align != b.align || a.show != b.show)
+          return false;
+      }
+      return true;
     }
 
     // 卡片编辑器实时写回绑定的 DiyRow 对象（每个 TextChanged 都同步），无需再从控件收集。
@@ -924,6 +1065,12 @@ namespace XingYeJiLabel
     private void AddDiyRow(bool para)
     {
       diyCards.AddEntry(para);
+    }
+
+    // 添加键值对条目：字段名与值同一行输入，打印为单行「字段：值」
+    private void AddDiyKv()
+    {
+      diyCards.AddKv();
     }
 
     private void RefreshPreview()
@@ -943,7 +1090,18 @@ namespace XingYeJiLabel
       // 第一格是当前编辑/选中的标签，后面接队列项：切换预设或改内容时预览立即更新
       List<LabelJob> sheetJobs = LabelBuilder.BuildPreviewSheet(d.layout, job, d.queue, d.draft.scale);
       Image oldImg = picPreview.Image;
-      picPreview.Image = GdiEngine.RenderPreview(d.layout, sheetJobs, renderPpm);
+      Image img = GdiEngine.RenderPreview(d.layout, sheetJobs, renderPpm);
+      // 屏幕预览旋转 90°（仅显示，不改变打印/队列Job的方向）。
+      // 竖版输出时设计稿被顺时针转 90° 落到横向标签上（文字随转），屏幕上必须
+      // 逆时针转回 90° 文字才正读——此前误用 Rotate90（顺时针）变成 180°，上下颠倒
+      if (previewRotate)
+      {
+        Image rot = (Image)img.Clone();
+        rot.RotateFlip(RotateFlipType.Rotate270FlipNone);
+        img.Dispose();
+        img = rot;
+      }
+      picPreview.Image = img;
       if (oldImg != null) oldImg.Dispose();
 
       LayoutPreviewBox();
@@ -962,6 +1120,7 @@ namespace XingYeJiLabel
       // 纸张真实宽高（mm），位图就是按这个尺寸渲染的，比例天然一致
       double paperW = d.layout.paperW > 0 ? d.layout.paperW : 40;
       double paperH = d.layout.paperH > 0 ? d.layout.paperH : 30;
+      if (previewRotate) { double swap = paperW; paperW = paperH; paperH = swap; }
 
       // 适应窗口所需的显示倍率（px per mm），叠乘用户缩放
       double fitPpm = Math.Min(availW / paperW, availH / paperH);
@@ -978,6 +1137,14 @@ namespace XingYeJiLabel
       int x = 12 + Math.Max(0, (availW - w) / 2);
       int y = 12 + Math.Max(0, (availH - h) / 2);
       picPreview.Location = new Point(x, y);
+    }
+
+    // 纯屏幕预览旋转 90°：方便按竖版视角查看设计效果，打印输出不受影响
+    private void TogglePreviewRotate()
+    {
+      previewRotate = !previewRotate;
+      RefreshPreview();
+      RefreshPreviewNoteOnly();
     }
 
     private void CollectEditorSilent()
@@ -1073,37 +1240,6 @@ namespace XingYeJiLabel
         previewSplit.ResumeLayout(false);
         rightSplit.ResumeLayout(false);
         outerSplit.ResumeLayout(false);
-      }
-    }
-
-    private void ShowDotPreview()
-    {
-      CollectEditorSilent();
-      LabelJob job = d.queue.Count > 0 ? Rebuild(d.queue[0]) : null;
-      if (job == null) job = LabelBuilder.BuildCurrent(d);
-      try
-      {
-        Bitmap bmp = GdiEngine.RenderDotPreview(job, d.layout.dotThreshold);
-        using (Form f = new Form())
-        {
-          f.Text = "203dpi 点阵预览 · " + bmp.Width + "×" + bmp.Height +
-            " 点 · 阈值 " + d.layout.dotThreshold.ToString("0") + "%";
-          f.StartPosition = FormStartPosition.CenterParent;
-          f.Size = new Size(720, 620);
-          PictureBox pic = new PictureBox();
-          pic.Dock = DockStyle.Fill; pic.SizeMode = PictureBoxSizeMode.Zoom;
-          pic.Image = bmp; pic.BackColor = Color.White;
-          f.Controls.Add(pic);
-          Button close = new Button { Text = "关闭", Dock = DockStyle.Bottom, Height = 32 };
-          close.Click += delegate { f.Close(); };
-          f.Controls.Add(close);
-          f.ShowDialog(this);
-        }
-        bmp.Dispose();
-      }
-      catch (Exception ex)
-      {
-        MessageBox.Show("生成点阵预览失败：" + ex.Message, "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
       }
     }
 
@@ -1297,8 +1433,115 @@ namespace XingYeJiLabel
       return LabelBuilder.RebuildQueueJob(d.layout, q, d.draft.scale);
     }
 
+    // ---- 授权（离线机器码注册 + 试用期，见 License.cs）----
+
+    private License.LicenseState licState;
+
+    private void InitializeLicense()
+    {
+      // 试用期起点：数据文件与注册表双备份，取最早者（删任一处都无法重置试用）
+      string today = License.Today().ToString("yyyy-MM-dd");
+      string file = d.trialFirstRun;
+      string reg = License.RegGet(License.RegFirstRun);
+      if (string.IsNullOrEmpty(file) && string.IsNullOrEmpty(reg))
+      {
+        d.trialFirstRun = today;
+        License.RegSet(License.RegFirstRun, today);
+        Save();
+      }
+      else
+      {
+        string earliest = string.IsNullOrEmpty(file) || string.IsNullOrEmpty(reg)
+          ? (file ?? reg)
+          : (string.CompareOrdinal(file, reg) < 0 ? file : reg);
+        d.trialFirstRun = earliest;
+        if (reg != earliest) License.RegSet(License.RegFirstRun, earliest);
+      }
+      // 注册码：数据文件为准，文件丢失时从注册表恢复
+      if (string.IsNullOrEmpty(d.licCode))
+      {
+        string rc = License.RegGet(License.RegLicCode);
+        if (!string.IsNullOrEmpty(rc)) d.licCode = rc;
+      }
+      RefreshLicense();
+      UpdateLicenseTitle();
+      // 到期前 3 天：每次打开程序提醒一次免费换发（挂在 Shown：窗口已显示，弹窗不会被主窗挡住）
+      this.Shown += delegate { RemindExpirySoon(); };
+    }
+
+    private DateTime TrialStart()
+    {
+      DateTime t;
+      if (DateTime.TryParseExact(d.trialFirstRun, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out t)) return t;
+      return License.Today();
+    }
+
+    private void RefreshLicense()
+    {
+      licState = License.Evaluate(d.licCode, TrialStart());
+    }
+
+    private void UpdateLicenseTitle()
+    {
+      if (licState != null && licState.licensed) return;   // 已授权：标题不加提示
+      if (licState != null && licState.codeExpired)
+        Text = "星野集标签打印 · 40×30mm · GDI 矢量文字（注册码已过期，请续期）";
+      else if (licState != null && !licState.trialExpired && licState.trialLeft <= 7)
+        Text = "星野集标签打印 · 40×30mm · GDI 矢量文字（试用剩余 " + licState.trialLeft + " 天）";
+    }
+
+    // 到期前 3 天免费换发提醒：每次启动都提示一次（无"不再提示"开关，按需求防止影响后续使用）
+    private void RemindExpirySoon()
+    {
+      if (licState == null || !licState.licensed || licState.expiry.Length != 8) return;
+      DateTime exp;
+      if (!License.TryParseExpiry(licState.expiry, out exp)) return;
+      int left = (int)(exp.Date - License.Today()).TotalDays;
+      if (left > 3 || left < 0) return;   // 过期态由打印门禁的 codeExpired 分支处理
+      string when = left == 0 ? "今天" : (left + " 天后");
+      if (MessageBox.Show(this,
+        "你的注册码将于 " + when + "（" + exp.ToString("yyyy-MM-dd") + "）过期。\n" +
+        "可免费申请换发新码：" + License.QQGroup + "发机器码给群主，或打开官网申请页。\n\n" +
+        "现在打开授权窗口（可一键跳转官网申请页）？",
+        "注册码即将过期", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+        OpenLicenseDialog();
+    }
+
+    // 打印门禁：已授权或试用未过期放行；过期弹注册窗（含 QQ 群/官网续期渠道），注册成功放行
+    private bool EnsureCanPrint()
+    {
+      RefreshLicense();
+      if (licState.licensed || !licState.trialExpired) return true;
+      MessageBox.Show(this, licState.codeExpired
+        ? "注册码已过有效期（一年）。可免费申请换发新码：" + License.QQGroup + "，或官网申请页提交机器码。\n点「确定」打开授权窗口（可一键跳转官网申请页）。"
+        : "试用期已结束，打印功能需注册解锁。\n注册码免费申请：" + License.QQGroup + "，或官网 www.xingyeji.com/label 页。\n点「确定」打开注册窗口。",
+        "授权", MessageBoxButtons.OK, MessageBoxIcon.Information);
+      return OpenLicenseDialog();
+    }
+
+    private bool OpenLicenseDialog()
+    {
+      RefreshLicense();
+      bool ok = false;
+      using (LicenseForm lf = new LicenseForm(licState, TrialStart()))
+      {
+        if (lf.ShowDialog(this) == DialogResult.OK && !string.IsNullOrEmpty(lf.ResultCode))
+        {
+          d.licCode = lf.ResultCode;
+          License.RegSet(License.RegLicCode, lf.ResultCode);
+          Save();
+          RefreshLicense();
+          UpdateLicenseTitle();
+          ok = licState.licensed;
+          Status(ok ? "授权成功，感谢支持！" : "授权状态未生效，请重新核对注册码。");
+        }
+      }
+      return ok;
+    }
+
     private void PrintAll()
     {
+      if (!EnsureCanPrint()) return;
       CollectEditorSilent();
       List<LabelJob> jobs = new List<LabelJob>();
       foreach (QueueItem q in d.queue)
@@ -1335,6 +1578,7 @@ namespace XingYeJiLabel
 
     private void PrintWithDialog()
     {
+      if (!EnsureCanPrint()) return;
       CollectEditorSilent();
       List<LabelJob> jobs = new List<LabelJob>();
       foreach (QueueItem q in d.queue)
@@ -1358,6 +1602,7 @@ namespace XingYeJiLabel
 
     private void PrintCalibration()
     {
+      if (!EnsureCanPrint()) return;
       try
       {
         PrintService.Print(new List<LabelJob> { PrintService.CalibrationJob(d.layout) }, d.layout.printerName, d.layout.paperW, d.layout.paperH);
@@ -1424,6 +1669,9 @@ namespace XingYeJiLabel
       if (string.IsNullOrEmpty(p.id)) p.id = "p" + Guid.NewGuid().ToString("N").Substring(0, 10);
       d.presets.Add(p);
       d.activePresetId = p.id;
+      // DIY 预设：整份带入自由填写草稿（含横版/竖版），否则新增后预览/编辑区
+      // 仍是旧草稿，用户会以为「横竖版没保存生效」
+      if (p.t == "diy") SyncDiyPresetToDraft(p);
       lastPresetId = "";
       RefreshPresetList(); BindEditor(); RefreshPreview(); Save();
     }
@@ -1438,6 +1686,136 @@ namespace XingYeJiLabel
         if (!string.IsNullOrEmpty(p.group) && gs.IndexOf(p.group) < 0) gs.Add(p.group);
       gs.Sort(string.CompareOrdinal);
       return gs;
+    }
+
+    // 从编辑区「7 天 / 3 个月 / 1 年」解析保质期数值与单位（更新/另存预设用）
+    private static bool ParseShelf(string txt, out int n, out string unit)
+    {
+      n = 0; unit = "day";
+      if (string.IsNullOrEmpty(txt)) return false;
+      int i = 0;
+      while (i < txt.Length && txt[i] >= '0' && txt[i] <= '9') i++;
+      if (i == 0 || !int.TryParse(txt.Substring(0, i), out n)) return false;
+      string rest = txt.Substring(i);
+      if (rest.IndexOf("月") >= 0) unit = "month";
+      else if (rest.IndexOf("年") >= 0) unit = "year";
+      return n > 0;
+    }
+
+    // 编辑区改过内容后，把当前填写值写回当前生产/开封预设（DIY 预设走弹窗编辑）
+    private void UpdateCurrentPreset()
+    {
+      if (!EnsureUnlocked()) return;
+      Preset p = d.mode == "preset" ? LabelBuilder.FindPreset(d, d.activePresetId) : null;
+      if (p == null || p.t == "diy") return;
+      CollectEditor();
+      string newName = d.presetState.title.Trim();
+      if (newName.Length == 0)
+      { MessageBox.Show("品名不能为空", "提示"); return; }
+      if (newName != p.name && LabelBuilder.FindPresetByName(d, newName) != null)
+      { MessageBox.Show("已有同名预设", "提示"); return; }
+      if (newName != p.name)
+        foreach (QueueItem q in d.queue)
+          if (q.kind == "preset" && q.name == p.name) q.name = newName;
+      p.name = newName;
+      p.storage = d.presetState.storage;
+      p.by = d.presetState.by;
+      int sn; string su;
+      if (ParseShelf(d.presetState.shelf, out sn, out su)) { p.shelf = sn; p.unit = su; }
+      // 开封保质期单独设置也要落盘：此前只存保质期，重新选中预设时开封保质期
+      // 被重置回保质期值，表现为「右下角改了开封保质期、更新预设后再看还是原来的」
+      int osn; string osu;
+      if (ParseShelf(d.presetState.openShelf, out osn, out osu)) { p.openShelf = osn; p.openUnit = osu; }
+      editorDirty = false;
+      RefreshPresetList(); BindEditor(); RefreshPreview(); Save();
+      Status("已更新预设「" + p.name + "」");
+    }
+
+    // 快捷另存：弹窗只让改品名标题，把编辑区当前内容克隆为一个新预设并选中
+    private void SaveCurrentAsPreset()
+    {
+      if (!EnsureUnlocked()) return;
+      CollectEditor();
+      string defaultTitle = d.mode == "preset" ? d.presetState.title.Trim()
+        : (d.draft.freeLayout == "diy" ? d.draft.diyTitle.Trim() : d.draft.name.Trim());
+      string newName = null;
+      using (Form f = new Form())
+      {
+        f.Text = "存为预设";
+        f.Font = Font;
+        f.FormBorderStyle = FormBorderStyle.FixedDialog;
+        f.StartPosition = FormStartPosition.CenterParent;
+        f.MinimizeBox = false; f.MaximizeBox = false;
+        f.ClientSize = new Size(370, 132);
+        Label l = new Label { Text = "新预设名称（品名 / 标题）：", Location = new Point(16, 16), AutoSize = true };
+        TextBox tb = new TextBox { Location = new Point(16, 42), Width = 338, Text = defaultTitle };
+        Button ok = new Button { Text = "保存", DialogResult = DialogResult.OK, Location = new Point(186, 88), Size = new Size(78, 28) };
+        Button cancel = new Button { Text = "取消", DialogResult = DialogResult.Cancel, Location = new Point(276, 88), Size = new Size(78, 28) };
+        f.Controls.Add(l); f.Controls.Add(tb); f.Controls.Add(ok); f.Controls.Add(cancel);
+        f.AcceptButton = ok; f.CancelButton = cancel;
+        if (f.ShowDialog(this) != DialogResult.OK) return;
+        newName = tb.Text.Trim();
+      }
+      if (newName.Length == 0) { MessageBox.Show("请填写预设名称", "提示"); return; }
+      if (LabelBuilder.FindPresetByName(d, newName) != null)
+      { MessageBox.Show("已有同名预设", "提示"); return; }
+
+      Preset np = new Preset();
+      np.id = "p" + Guid.NewGuid().ToString("N").Substring(0, 10);
+      np.name = newName;
+      if (d.mode == "preset")
+      {
+        Preset src = LabelBuilder.FindPreset(d, d.activePresetId);
+        if (src != null)
+        {
+          np.t = src.t; np.group = src.group; np.shelf = src.shelf; np.unit = src.unit;
+          np.openShelf = src.openShelf; np.openUnit = src.openUnit;   // 开封保质期独立设置随预设走
+          np.qty = src.qty; np.storage = src.storage; np.by = src.by;
+          np.diyCenter = src.diyCenter; np.diyVCenter = src.diyVCenter;
+          np.diyVert = src.diyVert; np.diyBold = src.diyBold;
+          np.diyMm = src.diyMm; np.diyTitleShow = src.diyTitleShow;
+          np.diyOrient = src.diyOrient;   // 横版/竖版随预设带走
+          foreach (DiyRow dr in src.diyItems) np.diyItems.Add(dr.Clone());
+        }
+        np.storage = d.presetState.storage;
+        np.by = d.presetState.by;
+        int sn; string su;
+        if (ParseShelf(d.presetState.shelf, out sn, out su)) { np.shelf = sn; np.unit = su; }
+      }
+      else if (d.draft.freeLayout == "diy")
+      {
+        np.t = "diy"; np.shelf = 7; np.unit = "day";
+        np.diyTitleShow = d.draft.diyTitleShow;
+        np.diyCenter = d.draft.diyCenter;
+        np.diyVCenter = d.draft.diyVCenter;
+        np.diyVert = d.draft.diyVert;
+        np.diyBold = d.draft.diyBold;
+        np.diyMm = d.draft.diyMm;
+        np.diyOrient = d.draft.diyOrient;   // 横版/竖版随草稿带走
+        foreach (DiyRow dr in d.draft.diyRows) np.diyItems.Add(dr.Clone());
+      }
+      else
+      {
+        // 经典自由填写 → 按可见字段拼成 DIY 条目，避免另存后内容丢失
+        np.t = "diy"; np.shelf = 7; np.unit = "day"; np.diyTitleShow = true;
+        FreeData f0 = d.draft;
+        string[][] pairs = new string[][] {
+          new string[] { "品名", f0.name }, new string[] { "型号", f0.model },
+          new string[] { "规格", f0.spec }, new string[] { "价格", f0.price },
+          new string[] { "日期", f0.date }, new string[] { "备注", f0.note }
+        };
+        bool[] shows = new bool[] { true, f0.show.model, f0.show.spec, f0.show.price, f0.show.date, f0.show.note };
+        for (int i = 0; i < pairs.Length; i++)
+          if (shows[i] && !string.IsNullOrEmpty(pairs[i][1]))
+            np.diyItems.Add(new DiyRow { text = pairs[i][0] + "：" + pairs[i][1] });
+      }
+      d.presets.Add(np);
+      d.mode = "preset";
+      d.activePresetId = np.id;
+      lastPresetId = "";
+      editorDirty = false;
+      RefreshPresetList(); BindEditor(); RefreshPreview(); Save();
+      Status("已存为新预设「" + newName + "」");
     }
 
     private void EditPreset()
@@ -1461,9 +1839,13 @@ namespace XingYeJiLabel
       // 表现为「第一次新增能保存，之后再编辑保存一直是新增时的旧值」
       p.diyItems = edited.diyItems;
       p.diyCenter = edited.diyCenter;
+      p.diyVCenter = edited.diyVCenter;
       p.diyVert = edited.diyVert;
       p.diyBold = edited.diyBold;
       p.diyMm = edited.diyMm;
+      p.diyTitleShow = edited.diyTitleShow;
+      p.diyOrient = edited.diyOrient;   // 横版/竖版也要回写，否则编辑保存后方向永远不变
+      if (d.activePresetId == p.id) SyncDiyPresetToDraft(p);
       lastPresetId = "";
       RefreshPresetList(); BindEditor(); RefreshPreview(); Save();
     }
@@ -1480,6 +1862,9 @@ namespace XingYeJiLabel
       d.queue = keep;
       d.activePresetId = d.presets.Count > 0 ? d.presets[0].id : "";
       lastPresetId = "";
+      Preset now = LabelBuilder.FindPreset(d, d.activePresetId);
+      if (now != null && now.t == "diy") SyncDiyPresetToDraft(now);
+      else if (now == null) d.mode = "free";
       RefreshPresetList(); RefreshQueue(); BindEditor(); RefreshPreview(); Save();
     }
 
@@ -1641,7 +2026,7 @@ namespace XingYeJiLabel
     private void RestoreBuiltin()
     {
       if (!EnsureUnlocked()) return;
-      if (MessageBox.Show("恢复内置 42 个预设？自定义或导入的预设会被移除，清单库恢复为「日常清单」。\n该操作不可恢复。",
+      if (MessageBox.Show("恢复 3 个示例标签？自定义或导入的预设会被移除，清单库恢复为「日常清单」。\n该操作不可恢复。",
         "确认恢复", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
       d.presets = AppData.BuiltinPresets();
       d.lists = AppData.DefaultListLibrary();
@@ -1788,7 +2173,8 @@ namespace XingYeJiLabel
     private int dateRow, autoRow, origRow;
     // DIY 自由流条目编辑器（卡片，替代 DataGridView 表格）
     private DiyCards diyCards;
-    private CheckBox chkDiyCenter, chkDiyVert, chkDiyBold;
+    private CheckBox chkDiyCenter, chkDiyVCenter, chkDiyVert, chkDiyBold;
+    private ComboBox cmbDiyOrient;   // DIY 横版/竖版排版
     private CheckBox chkDiyTitleShow;   // DIY 预设打印标题开关（名称兼作打印标题）
     private NumericUpDown numDiyMm;
     private Control diyEditorCtl;
@@ -1802,11 +2188,14 @@ namespace XingYeJiLabel
     private class RowKeys { public string prod, open; }
     private TableLayoutPanel formTable;   // 主表：类型切换后要按其新高度重算窗口高度
     private FlowLayoutPanel formBar;
+    // ApplyTypeRows 预存的类型目标宽度：FitDialogHeight 把宽+高合成一次 ClientSize 落地（防抖）
+    private int fitW = -1;
     public Preset Value { get { return result; } }
     private Preset result;
     private Preset source;                // 编辑时的原预设（回写 id 用）
     private AppData d;                    // 预览渲染用的排版设置/缩放
     private PictureBox picPrev;           // 右侧实时标签预览
+    private bool dialogRotate = false;    // 弹窗预览旋转 90°（仅显示，不影响保存/打印）
 
     public static Preset Ask(IWin32Window owner, Preset p, List<string> groupNames)
     {
@@ -1946,9 +2335,34 @@ namespace XingYeJiLabel
       // ---- 扁平单表布局：所有行共用同一标签列（96px），字段天然对齐；类型放第一项 ----
       int r = 0;
       typeRowLbl = AddRow(t, r++, "类型", type);
-      // 二级菜单新增：类型已由菜单选定，隐藏切换行——该表单即此类型的专属新增界面
-      if (fixedType != null) { typeRowLbl.Visible = false; type.Visible = false; }
-      nameLbl = AddRow(t, r++, "品名", name);
+      // 类型行一律隐藏：新增时类型由二级菜单选定（fixedType），编辑时由被编辑标签决定。
+      // 界面上放类型切换会让表单结构剧变（行增减+宽度变化）且容易误改标签种类；
+      // combo 仍保留选中值供 CollectResult/ApplyTypeRows 使用（隐藏控件照常工作）。
+      typeRowLbl.Visible = false;
+      type.Visible = false;
+      // 名称行右侧内嵌「打印标题」开关（DIY 专用）：新增/编辑 DIY 预设时一眼可见，
+      // 与「自由填写 → DIY 标题」的打印标题开关行为一致（取消勾选 = 标题仅用于列表识别，不打印）
+      // 用嵌套 TableLayoutPanel 与输入框同行并排（同 shelfRow 的对齐方案）：
+      // 此前普通 Panel + Dock=Fill/Right 混排会把 AutoSize 行撑到 Panel 默认高度（~100px），
+      // 且输入框贴顶、复选框贴底，造成「名称 / 输入框 / 打印标题」三者不在一条水平线上。
+      TableLayoutPanel nameRow = new TableLayoutPanel {
+        Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+        Margin = Padding.Empty, Padding = Padding.Empty, ColumnCount = 3, RowCount = 1
+      };
+      // 品名输入框定宽 280（列绝对宽）：此前列 Percent 100 会铺满整个字段列（~500px，
+      // 用户实测「标题表单太长占了整行」）；余下宽度由第 3 列空白列吃掉，
+      // 「打印标题」开关紧跟输入框右侧（非 DIY 类型开关隐藏，空白列塌 0 不影响）
+      nameRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 280));
+      nameRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+      nameRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+      nameRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+      chkDiyTitleShow = new CheckBox { Text = "打印标题", AutoSize = true, Dock = DockStyle.Fill,
+        TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(10, 0, 4, 0),
+        Visible = type.SelectedIndex == 2 };
+      name.Dock = DockStyle.Fill; name.Margin = new Padding(2, 4, 2, 4);
+      nameRow.Controls.Add(name, 0, 0);
+      nameRow.Controls.Add(chkDiyTitleShow, 1, 0);
+      nameLbl = AddRow(t, r++, "品名", nameRow);
       groupLbl = AddRow(t, r++, "分组", group);
       dateRow = r; dateLbl = AddRow(t, r, "生产日期", dateField);
       dateBar = AddSortBar(t, r, "prodDate", "openDate"); r++;
@@ -2042,19 +2456,28 @@ namespace XingYeJiLabel
         chipsH += row.GetPreferredSize(Size.Empty).Height + row.Padding.Top + row.Padding.Bottom;
       chips.AutoSize = false;
       chips.Height = Math.Max(60, chipsH);
-      Button btnAddItem = new Button { Text = "+ 自定义条目", Width = 96, Height = 26 };
-      btnAddItem.Click += delegate { diyCards.AddEntry(false); };
+      // 与主窗一致：「+ 自定义条目」弹出「行 / 段落」二选一（此前写死 AddEntry(false) 只能加行，无法加段落）
+      ContextMenuStrip diyAddMenu = new ContextMenuStrip();
+      diyAddMenu.Items.Add("行", null, delegate { diyCards.AddEntry(false); });
+      diyAddMenu.Items.Add("键值对", null, delegate { diyCards.AddKv(); });
+      diyAddMenu.Items.Add("段落", null, delegate { diyCards.AddEntry(true); });
+      Button btnAddItem = new Button { Text = "+ 自定义条目 ▾", Width = 112, Height = 26 };
+      btnAddItem.Click += delegate { diyAddMenu.Show(btnAddItem, new Point(0, btnAddItem.Height + 2)); };
       FlowLayoutPanel diyOpts = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0), Padding = new Padding(0, 4, 0, 0) };
+      cmbDiyOrient = new WheelCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 64, Margin = new Padding(2, 0, 6, 0) };
+      cmbDiyOrient.Items.AddRange(new object[] { "横版", "竖版" });
+      cmbDiyOrient.SelectedIndex = 0;
       chkDiyCenter = new CheckBox { Text = "水平居中", AutoSize = true };
+      chkDiyVCenter = new CheckBox { Text = "垂直居中", AutoSize = true };
       chkDiyVert = new CheckBox { Text = "垂直显示", AutoSize = true };
       chkDiyBold = new CheckBox { Text = "加粗", AutoSize = true };
-      chkDiyTitleShow = new CheckBox { Text = "打印标题", AutoSize = true };
-      numDiyMm = new WheelNumeric { Minimum = 0, Maximum = 20, DecimalPlaces = 1, Value = 0, Width = 56 };
+      numDiyMm = new WheelNumeric { Minimum = 0, Maximum = 20, DecimalPlaces = 1, Value = 0, Width = 68 };
       Label mmTip = new Label { Text = "字号mm（0=跟随排版）", AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(8, 8, 4, 0) };
+      diyOpts.Controls.Add(cmbDiyOrient);
       diyOpts.Controls.Add(chkDiyCenter);
+      diyOpts.Controls.Add(chkDiyVCenter);
       diyOpts.Controls.Add(chkDiyVert);
       diyOpts.Controls.Add(chkDiyBold);
-      diyOpts.Controls.Add(chkDiyTitleShow);
       diyOpts.Controls.Add(mmTip);
       diyOpts.Controls.Add(numDiyMm);
       diyEditor.Controls.Add(diyTip);
@@ -2078,9 +2501,11 @@ namespace XingYeJiLabel
           diySeed.Add(dr.Clone());
       diyCards.SetData(diySeed);
       chkDiyCenter.Checked = p != null && p.diyCenter;
+      chkDiyVCenter.Checked = p != null && p.diyVCenter;
       chkDiyVert.Checked = p != null && p.diyVert;
       chkDiyBold.Checked = p != null && p.diyBold;
       chkDiyTitleShow.Checked = p == null || p.diyTitleShow;   // 新建默认开（用户通常要标题），旧数据无键=false 保持不打印
+      cmbDiyOrient.SelectedIndex = p != null && p.diyOrient == "portrait" ? 1 : 0;
       numDiyMm.Value = p != null ? (decimal)p.diyMm : 0;
 
       // 条目编辑器跨两列铺满：此前只挂第 2 列，左侧被标签列顶出 120px 空白（用户截图反馈）
@@ -2127,13 +2552,19 @@ namespace XingYeJiLabel
       // Dock 顺序（索引低的后停靠）：bar 先占满底边 → previewPane 占右边 → body 填剩余
       Panel previewPane = new Panel { Dock = DockStyle.Right, Width = 190, BackColor = Theme.Header };
       previewPane.Padding = new Padding(10, 8, 12, 10);
-      Label prevLbl = new Label { Text = "标签预览", Dock = DockStyle.Top, Height = 20, ForeColor = Color.DimGray, TextAlign = ContentAlignment.MiddleLeft };
+      // 标题行 + 「旋转 90°」按钮同排（竖版设计时整纸横放，文字随转，屏幕上需逆转 90° 正读）
+      Panel topRow = new Panel { Dock = DockStyle.Top, Height = 26 };
+      Label prevLbl = new Label { Text = "标签预览", Dock = DockStyle.Fill, ForeColor = Color.DimGray, TextAlign = ContentAlignment.MiddleLeft };
+      Button btnPrevRotate = new Button { Text = "旋转 90°", Dock = DockStyle.Right, Width = 72, Height = 24 };
+      topRow.Controls.Add(prevLbl);
+      topRow.Controls.Add(btnPrevRotate);
       // 不 Dock=Fill：此前铺满 190px 竖栏，Zoom 把整纸缩成顶部一小条、四周大片空白，
       // 看起来「比例不对」；改为按纸张真实宽高比设 Size 并居中（同主窗 LayoutPreviewBox）
       picPrev = new PictureBox { BackColor = Color.White, SizeMode = PictureBoxSizeMode.Zoom, BorderStyle = BorderStyle.FixedSingle };
       previewPane.Controls.Add(picPrev);
-      previewPane.Controls.Add(prevLbl);
+      previewPane.Controls.Add(topRow);
       previewPane.Resize += delegate { LayoutDialogPreview(); };
+      btnPrevRotate.Click += delegate { dialogRotate = !dialogRotate; RefreshDialogPreview(); };
       Controls.Add(body);
       Controls.Add(previewPane);
       Controls.Add(bar);
@@ -2148,22 +2579,40 @@ namespace XingYeJiLabel
       unitCmb.SelectedIndexChanged += pvRefresh;
       diyCards.Changed += pvRefresh;
       chkDiyCenter.CheckedChanged += pvRefresh;
+      chkDiyVCenter.CheckedChanged += pvRefresh;
       chkDiyVert.CheckedChanged += pvRefresh;
       chkDiyBold.CheckedChanged += pvRefresh;
       chkDiyTitleShow.CheckedChanged += pvRefresh;
       numDiyMm.ValueChanged += pvRefresh;
+      cmbDiyOrient.SelectedIndexChanged += pvRefresh;
 
       AcceptButton = ok;
       CancelButton = cancel;
       formBar = bar;
 
+      // Load（窗口尚未显示）一次性收敛到最终尺寸：FitDialogHeight → chips 按真实宽度收高 → 再 FitDialogHeight。
+      // chips 预留行构造期在 TLP 挂起 + 默认 200px 宽下测量，偏大 ~16px（卡片编辑器上方留一条空白）。
+      // 原先这笔收高放在 Shown（窗体已可见后改尺寸 + 重居中），打开弹窗时可见地跳两轮 = 抖动。
+      // 移到 Load 后 CenterParent 按最终大小一次定位，首帧即最终界面，不再有「显示后跳动」。
       this.Load += delegate
       {
         LayoutLabels();
+        FitDialogHeight();          // 先按内容收敛高度（顺带消除初始滚动条对 chips 测量宽度的干扰）
+        chips.PerformLayout();      // chips 组行在真实宽度下重排，再读实际底缘
+        int realChipsH = 8;
+        foreach (Control row in chips.Controls)
+        {
+          int b = row.Top + row.Height + row.Margin.Bottom;
+          if (b > realChipsH) realChipsH = b;
+        }
+        if (Math.Abs(chips.Height - realChipsH) > 2)
+        {
+          chips.Height = realChipsH;
+          diyEditor.RowStyles[1].Height = realChipsH + 4;
+        }
         FitDialogHeight();
       };
-      // Shown（CenterParent 已定位、窗体已可见）再收敛一次并重居中，消除「界面偏上」
-      this.Shown += delegate { FitDialogHeight(); RefreshDialogPreview(); };
+      this.Shown += delegate { RefreshDialogPreview(); };
       t.ResumeLayout(false);          // 主表一次布局
       diyEditor.ResumeLayout(false);  // 条目编辑器一次布局
       ResumeLayout(false);   // 构造期所有控件一次性布局，首帧直接呈现最终界面
@@ -2179,6 +2628,8 @@ namespace XingYeJiLabel
       if (!forPreview && type.SelectedIndex != 2 && name.Text.Trim().Length == 0) return null;
       Preset tmp = new Preset();
       if (source != null) tmp.id = source.id;
+      // 弹窗没有开封保质期输入项：编辑保存时保留原预设的独立开封保质期设置（否则被重置回跟随保质期）
+      if (source != null) { tmp.openShelf = source.openShelf; tmp.openUnit = source.openUnit; }
       tmp.name = type.SelectedIndex == 2 && name.Text.Trim().Length == 0
         ? "DIY 空白标签" : name.Text.Trim();
       tmp.t = type.SelectedIndex == 1 ? "open" : (type.SelectedIndex == 2 ? "diy" : "prod");
@@ -2193,10 +2644,12 @@ namespace XingYeJiLabel
         // DIY 自由流卡片：实时写回绑定行，导出时剔除全空条目（text/right 全空不保存）
         tmp.diyItems = diyCards.Export();
         tmp.diyCenter = chkDiyCenter.Checked;
+        tmp.diyVCenter = chkDiyVCenter.Checked;
         tmp.diyVert = chkDiyVert.Checked;
         tmp.diyBold = chkDiyBold.Checked;
         tmp.diyMm = (double)numDiyMm.Value;
         tmp.diyTitleShow = chkDiyTitleShow.Checked;
+        tmp.diyOrient = cmbDiyOrient.SelectedIndex == 1 ? "portrait" : "landscape";
       }
       return tmp;
     }
@@ -2227,8 +2680,18 @@ namespace XingYeJiLabel
       LabelJob job = LabelBuilder.BuildPreset(d.layout, tmp, v, scale);
       List<LabelJob> jobs = new List<LabelJob>();
       jobs.Add(job);
+      Image img = GdiEngine.RenderPreview(d.layout, jobs, 6.0);
+      // 竖版输出时设计稿被顺时针转 90° 落到横向标签上，屏幕预览需逆时针转回正读
+      //（同主窗：Rotate270，与竖版旋转方向一致，否则文字上下颠倒）
+      if (dialogRotate)
+      {
+        Image rot = (Image)img.Clone();
+        rot.RotateFlip(RotateFlipType.Rotate270FlipNone);
+        img.Dispose();
+        img = rot;
+      }
       Image old = picPrev.Image;
-      picPrev.Image = GdiEngine.RenderPreview(d.layout, jobs, 6.0);
+      picPrev.Image = img;
       if (old != null) old.Dispose();
       LayoutDialogPreview();
     }
@@ -2243,6 +2706,7 @@ namespace XingYeJiLabel
       int availH = Math.Max(40, pane.ClientSize.Height - pane.Padding.Top - pane.Padding.Bottom - 26); // 26 = 标题行高 + 边距
       double pw = d.layout.paperW > 0 ? d.layout.paperW : 40;
       double ph = d.layout.paperH > 0 ? d.layout.paperH : 30;
+      if (dialogRotate) { double swap = pw; pw = ph; ph = swap; }   // 旋转后预览框宽高互换
       double fit = Math.Min(availW / pw, availH / ph);
       if (fit <= 0.01) fit = 0.01;
       int w = Math.Max(20, (int)Math.Round(pw * fit));
@@ -2279,7 +2743,11 @@ namespace XingYeJiLabel
       int maxH = (Screen.FromControl(this).WorkingArea.Height * 90) / 100;
       if (preferred < 360) preferred = 360;
       if (preferred > maxH) preferred = maxH;
-      if (ClientSize.Height != preferred) ClientSize = new Size(ClientSize.Width, preferred);
+      // 宽+高合成一次 ClientSize：ApplyTypeRows 只把目标宽度存进 fitW，这里统一落地，
+      // 避免「先改宽（一次重排+重绘）→ 再改高（又一次）」的两段式可见跳动
+      int w = fitW > 0 ? fitW : ClientSize.Width;
+      fitW = -1;
+      if (ClientSize.Width != w || ClientSize.Height != preferred) ClientSize = new Size(w, preferred);
       // CenterParent 只在首次显示时定位：Load/Shown 里收敛高度时顶部仍锚在原位，高度变化后整窗偏上；
       // 类型切换（编辑态）增减行同理。这里按 owner 重新居中一次。
       if (Visible && Owner != null)
@@ -2325,6 +2793,7 @@ namespace XingYeJiLabel
       bool open = type.SelectedIndex == 1;
       bool diy = type.SelectedIndex == 2;
       SetLabelText(nameLbl, diy ? "名称" : "品名");
+      if (chkDiyTitleShow != null) chkDiyTitleShow.Visible = diy;
       SetLabelText(dateLbl, open ? "开封日期" : "生产日期");
       SetLabelText(autoLbl, open ? "开封到期日期（自动）" : "到期日期（自动）");
       SetLabelText(origLbl, open ? "原始生产日期/原始保质期" : "原始生产日期");
@@ -2342,8 +2811,11 @@ namespace XingYeJiLabel
       ShowRow(qtyLbl, qty, !diy);
       diyEditorCtl.Visible = diy;
       if (diy && diyCards.Count == 0) diyCards.AddEntry(false);
-      // 宽度与各类型新增界面同步（含右侧 190px 预览栏）：prod 710 / open 750 / diy 890（编辑态切换类型即时跟手）
-      ClientSize = new Size(diy ? 890 : (open ? 750 : 710), ClientSize.Height);
+      // 宽度与各类型新增界面同步（含右侧 190px 预览栏）：prod 710 / open 750 / diy 890（编辑态切换类型即时跟手）。
+      // 不直接改 ClientSize：此前「先改宽 → FitDialogHeight 再改高 → 重居中」分三步落地，
+      // 窗口可见地跳三下 = 类型切换抖动的主源。fitW 只预存目标宽度，由随后的 FitDialogHeight()
+      // 把宽+高合成一次 ClientSize 落地，再重居中一次。
+      fitW = diy ? 890 : (open ? 750 : 710);
       RefreshDialogPreview();
       RecalcAutoExpiry();
     }
@@ -3063,9 +3535,20 @@ namespace XingYeJiLabel
       if (l != null)
         foreach (ListItem it in l.items) items.Add(new ListItem(it.name, it.qty, true));
 
-      Label cap = new Label { Text = "清单名称", Dock = DockStyle.Top, Height = 24, Padding = new Padding(8, 4, 0, 0) };
-      name = new TextBox { Dock = DockStyle.Top, Margin = new Padding(8, 0, 8, 6) };
+      // 清单名称与输入框同一行，输入框定宽 280 不铺满整行（与新建标签弹窗品名行一致）
+      TableLayoutPanel nameRow = new TableLayoutPanel {
+        Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+        Margin = Padding.Empty, Padding = new Padding(8, 4, 8, 6), ColumnCount = 3, RowCount = 1
+      };
+      nameRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+      nameRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 280));
+      nameRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+      nameRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+      Label cap = new Label { Text = "清单名称", AutoSize = true, TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(0, 3, 8, 0) };
+      name = new TextBox { Dock = DockStyle.Fill, Margin = new Padding(0, 1, 0, 0) };
       name.Text = l == null ? "" : l.name;
+      nameRow.Controls.Add(cap, 0, 0);
+      nameRow.Controls.Add(name, 1, 0);
 
       // ---- 左栏：清单条目 ----
       Label capL = new Label
@@ -3248,8 +3731,7 @@ namespace XingYeJiLabel
 
       Controls.Add(sc);
       Controls.Add(bar);
-      Controls.Add(name);
-      Controls.Add(cap);
+      Controls.Add(nameRow);
       AcceptButton = ok; CancelButton = cancel;
 
       RefreshLeft(); RefreshRight();

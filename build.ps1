@@ -20,6 +20,8 @@ $files = @(
   (Join-Path $here 'Model.cs'),
   (Join-Path $here 'Pinyin.cs'),
   (Join-Path $here 'DataStore.cs'),
+  (Join-Path $here 'License.cs'),
+  (Join-Path $here 'LicenseForm.cs'),
   (Join-Path $here 'Engine.cs'),
   (Join-Path $here 'PrintService.cs'),
   (Join-Path $here 'DiyCards.cs'),
