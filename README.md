@@ -108,7 +108,7 @@
 | `MainForm.cs` / `MainForm.Logic.cs` | 原生 WinForms 界面与业务逻辑 |
 | `WheelNumeric.cs` | 禁用滚轮改值的数值输入框 |
 | `License.cs` / `LicenseForm.cs` | 离线机器码授权：RSA 验签、试用期、到期提醒与免费换发引导 |
-| `tools/LicenseGen.cs` | 开发者发码工具（`sign 机器码 [到期|0] [用户名]`，默认一年；私钥 `license_private.xml` 保密） |
+| `tools/LicenseGen.cs` | 开发者发码工具：**双击直接运行 = 交互模式**（粘贴机器码 → 选到期 → 出注册码，可连续发码，不闪退）；也支持命令行 `sign 机器码 [到期|0] [用户名]`（默认一年）；私钥 `license_private.xml` 保密 |
 | `build.ps1` | 用系统自带 csc 重新编译，无需 Visual Studio |
 | `tests/smoke.ps1` | 无界面冒烟测试（旧功能） |
 | `tests/_verify_build.ps1` | 专项回归（纸张/拼版/预览比例/滚轮/队列实时重建/尺寸协调/预览首格，28 项断言） |

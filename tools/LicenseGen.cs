@@ -1,9 +1,11 @@
 // LicenseGen.cs — 注册码签发工具（开发者自用，不随程序分发）
 //
+// 双击直接运行 = 交互模式：按提示粘贴机器码 → 选到期 → 输用户名 → 出注册码，可连续发码。
+//
 // 编译（.NET Framework 自带编译器，在 winforms-app 目录执行）：
 //   powershell -File tools\build_licgen.ps1
 //
-// 用法（在 tools 目录，需 license_private.xml）：
+// 命令行用法（在 tools 目录，需 license_private.xml）：
 //   LicenseGen sign <机器码> [到期 yyyy-MM-dd | 0=永久] [用户名]
 //     到期省略时默认 = 发码日起 1 年（一年期授权）
 //     例：LicenseGen sign A1B2-C3D4-E5F6-0708 老客户            （默认一年）
@@ -34,10 +36,48 @@ static class LicenseGen
       if (!looksDate) { name = expiry; expiry = ""; }
       return DoSign(args[1], expiry, name);
     }
-    Console.WriteLine("用法:");
-    Console.WriteLine("  LicenseGen sign <机器码> [到期 yyyy-MM-dd | 0=永久] [用户名]   （到期省略 = 一年）");
-    Console.WriteLine("  LicenseGen keygen");
-    return 1;
+    return Interactive();
+  }
+
+  // 双击（无参数）= 交互模式：循环发码，不闪退
+  static int Interactive()
+  {
+    Console.WriteLine("==============================================");
+    Console.WriteLine("  星野集标签打印 · 注册码签发工具（交互模式）");
+    Console.WriteLine("==============================================");
+    Console.WriteLine("命令行用法：LicenseGen sign <机器码> [到期|0] [用户名]");
+    int n = 0;
+    while (true)
+    {
+      Console.WriteLine();
+      Console.Write("机器码（粘贴 XXXX-XXXX-XXXX-XXXX，直接回车 = 退出）：");
+      string machine = Console.ReadLine();
+      if (string.IsNullOrEmpty(machine)) break;
+      Console.Write("到期（直接回车 = 一年；0 = 永久；或 yyyy-MM-dd）：");
+      string expiry = Console.ReadLine();
+      if (expiry == null) expiry = "";
+      expiry = expiry.Trim();
+      Console.Write("用户名/备注（可空，直接回车跳过）：");
+      string name = Console.ReadLine();
+      if (name == null) name = "";
+      Console.WriteLine();
+      // 日期/永久单独先校验，不合格不进 DoSign（错误信息更直接）
+      if (!(expiry == "" || expiry == "0" || expiry == "perm" || expiry == "永久"))
+      {
+        DateTime dt;
+        if (!DateTime.TryParseExact(expiry, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out dt))
+        {
+          Console.WriteLine("✗ 到期日格式应为 yyyy-MM-dd 或 0（永久）或直接回车（一年），请重试");
+          continue;
+        }
+      }
+      int rc = DoSign(machine, expiry, name.Trim());
+      if (rc == 0) n++;
+    }
+    Console.WriteLine();
+    Console.WriteLine("本次共签发 " + n + " 个注册码。按回车关闭窗口…");
+    Console.ReadLine();
+    return 0;
   }
 
   static int DoKeygen()
