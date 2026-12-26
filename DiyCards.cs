@@ -362,7 +362,7 @@ namespace XingYeJiLabel
       // 条目字体下拉：与排版页共用 FontCatalog（含「华文行楷」手写体）；「默认字体」= 用排版页全局字体
       cmbFont = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 106, Margin = new Padding(2, 2, 2, 0) };
       cmbFont.Items.Add("默认字体");
-      cmbFont.Items.AddRange(FontCatalog.All);
+      cmbFont.Items.AddRange(FontCatalog.Installed());
       int fi = string.IsNullOrEmpty(row.font) ? 0 : cmbFont.Items.IndexOf(row.font);
       if (fi < 0) { cmbFont.Items.Add(row.font); fi = cmbFont.Items.Count - 1; }  // 兼容旧数据/手填字体
       cmbFont.SelectedIndex = fi;

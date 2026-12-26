@@ -485,6 +485,33 @@ namespace XingYeJiLabel
       "华文行楷", "楷体", "隶书", "华文隶书", "华文新魏"
     };
     public const string Handwriting = "华文行楷";
+
+    private static string[] installed;
+    // 只保留本机实际安装的字体：未安装的字体选了也只是静默回退默认字体
+    // （用户 Win7 实测「选华文行楷没效果」——华文系列字体来自 Office，精简 Win7 没有），
+    // 直接从字库里过滤掉，避免误选；枚举失败时全保留，行为与旧版一致。
+    public static string[] Installed()
+    {
+      if (installed == null)
+      {
+        List<string> ok = new List<string>();
+        try
+        {
+          System.Drawing.Text.InstalledFontCollection fc = new System.Drawing.Text.InstalledFontCollection();
+          List<string> fams = new List<string>();
+          foreach (System.Drawing.FontFamily f in fc.Families) fams.Add(f.Name);
+          foreach (string n in All)
+          {
+            bool hit = false;
+            foreach (string fam in fams) { if (fam == n) { hit = true; break; } }
+            if (hit) ok.Add(n);
+          }
+        }
+        catch { foreach (string n in All) ok.Add(n); }
+        installed = ok.ToArray();
+      }
+      return installed;
+    }
   }
 
   public static class PaperCatalog

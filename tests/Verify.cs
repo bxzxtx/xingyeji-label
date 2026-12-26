@@ -228,6 +228,7 @@ internal static class Verify
     string appDir = ResolveAppDir();
     string mainCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "MainForm.cs"));
     string logicCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "MainForm.Logic.cs"));
+    string progCs = System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "Program.cs"));
     // 开封保质期独立设置持久化：Preset.openShelf/openUnit 模型 + 更新预设写回 + 应用预设用独立值 + 克隆/另存/弹窗保存保留
     Check("开封保质期独立设置随预设持久（模型+更新写回+应用+克隆/另存/弹窗保留，源码级）",
       System.IO.File.ReadAllText(System.IO.Path.Combine(appDir, "Model.cs")).IndexOf("public int openShelf = 0;") >= 0 &&
@@ -1245,12 +1246,21 @@ internal static class Verify
       "no dot preview");
 
     // ---- 统一字库（含手写体）+ DIY 条目级字体全链路 ----
-    Check("统一字库含手写体（华文行楷/楷体/隶书/华文隶书/华文新魏）且排版页/DIY 编辑器共用",
+    Check("统一字库含手写体（华文行楷/楷体/隶书/华文隶书/华文新魏）且排版页/DIY 编辑器共用，且过滤未安装字体",
       modelCs.IndexOf("public static class FontCatalog") >= 0 &&
       modelCs.IndexOf("public const string Handwriting = \"华文行楷\";") >= 0 &&
       modelCs.IndexOf("\"华文行楷\", \"楷体\", \"隶书\", \"华文隶书\", \"华文新魏\"") >= 0 &&
-      mainCs.IndexOf("cmbFont.Items.AddRange(FontCatalog.All);") >= 0 &&
-      diyCardsCs.IndexOf("cmbFont.Items.AddRange(FontCatalog.All);") >= 0, "font catalog handwriting");
+      modelCs.IndexOf("InstalledFontCollection") >= 0 &&
+      mainCs.IndexOf("cmbFont.Items.AddRange(FontCatalog.Installed());") >= 0 &&
+      diyCardsCs.IndexOf("cmbFont.Items.AddRange(FontCatalog.Installed());") >= 0, "font catalog handwriting");
+    Check("入队门禁 DiyHasItems 检查自由流 text 字段（漏查会误报「还没有条目」）",
+      logicCs.IndexOf("string tx = r.text == null ? \"\" : r.text.Trim();") >= 0 &&
+      logicCs.IndexOf("if (lb.Length > 0 || vl.Length > 0 || tl.Length > 0 || tx.Length > 0) return true;") >= 0,
+      "diy has items text");
+    Check("错误弹窗附调用堆栈且完整堆栈落盘日志（远程机型取证）",
+      progCs.IndexOf("XingYeJiLabel-error.log") >= 0 &&
+      progCs.IndexOf("ex.StackTrace") >= 0,
+      "error report stack");
     Check("DIY 条目级字体：模型/持久化/编辑器/打印渲染全链路",
       modelCs.IndexOf("public string font = \"\";") >= 0 &&
       modelCs.IndexOf("r.mm = mm; r.font = font;") >= 0 &&

@@ -1204,7 +1204,7 @@ namespace XingYeJiLabel
       numInk = Num(0, 0.5, 0.06, 2);
 
       cmbFont = new WheelCombo { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
-      cmbFont.Items.AddRange(FontCatalog.All);   // 统一字库（含「华文行楷」手写体）
+      cmbFont.Items.AddRange(FontCatalog.Installed());   // 统一字库（含「华文行楷」手写体；未安装的字体被过滤，选了也只会静默回退）
       // 方向（横向/纵向）已移到顶部工具条与打印机并排，排版页不再放置
       cbBorder = Cb("显示标签边框");
       cmbDateSep = new WheelCombo { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };

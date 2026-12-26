@@ -1320,10 +1320,13 @@ namespace XingYeJiLabel
       foreach (DiyRow r in p.diyItems)
       {
         if (r == null) continue;
+        // text 是自由流卡片的主字段（段落/自由行的内容都在这里），漏查会导致
+        // 「明明有条目却提示还没有条目」（用户 Win7 实测）；label/value 是旧数据兼容字段
         string lb = r.label == null ? "" : r.label.Trim();
         string vl = r.value == null ? "" : r.value.Trim();
         string tl = r.right == null ? "" : r.right.Trim();
-        if (lb.Length > 0 || vl.Length > 0 || tl.Length > 0) return true;
+        string tx = r.text == null ? "" : r.text.Trim();
+        if (lb.Length > 0 || vl.Length > 0 || tl.Length > 0 || tx.Length > 0) return true;
       }
       return false;
     }

@@ -1368,6 +1368,28 @@ try:
     shutil.copy(licbak, licpath)
     os.remove(licbak)
     restore()
+    # 105) 字库过滤回退成全量列表 → 「过滤未安装字体」断言应变红（main/diy 各一处）
+    mainpath = os.path.join(root, 'MainForm.cs')
+    diypath = os.path.join(root, 'DiyCards.cs')
+    mainbak105, diybak105 = mainpath + '.ncbak105', diypath + '.ncbak105'
+    shutil.copy(mainpath, mainbak105)
+    shutil.copy(diypath, diybak105)
+    m = open(mainpath, encoding='utf-8').read().replace(
+        'cmbFont.Items.AddRange(FontCatalog.Installed());', 'cmbFont.Items.AddRange(FontCatalog.All);   // negative105: no filter')
+    open(mainpath, 'w', encoding='utf-8').write(m)
+    dd = open(diypath, encoding='utf-8').read().replace(
+        'cmbFont.Items.AddRange(FontCatalog.Installed());', 'cmbFont.Items.AddRange(FontCatalog.All);   // negative105: no filter')
+    open(diypath, 'w', encoding='utf-8').write(dd)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case105: 期望变红但 VERIFY OK')
+    else:
+        print('case105 变红 OK (font catalog filter)')
+    shutil.copy(mainbak105, mainpath)
+    shutil.copy(diybak105, diypath)
+    os.remove(mainbak105)
+    os.remove(diybak105)
+    restore()
 
     shutil.copy(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29', os.path.join(root, 'WheelNumeric.cs'))
     os.remove(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29')
@@ -1393,4 +1415,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：104 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：105 个 case 全部证明会变红，还原后复绿')

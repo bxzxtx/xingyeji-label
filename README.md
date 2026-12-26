@@ -100,8 +100,9 @@
 | --- | --- |
 | `XingYeJiLabel.exe` | 主程序（AnyCPU，.NET 3.5） |
 | `XingYeJiLabel.exe.config` | 运行时配置，兼容 .NET 2.0/4.0 |
+| `XingYeJiLabel-error.log` | 未处理异常自动落盘（exe 同目录），含完整调用堆栈——报障时把这个文件发出来即可定位 |
 | `Json.cs` | 轻量 JSON 读写，无第三方依赖 |
-| `Model.cs` | 数据模型 + 3 个示例标签 + 日常清单 |
+| `Model.cs` | 数据模型 + 3 个示例标签 + 日常清单；`FontCatalog` 统一字库（排版页与 DIY 条目字体共用），**只显示本机已安装的字体**（华文系列来自 Office，未安装的机器上直接隐藏，避免「选了没效果」） |
 | `DataStore.cs` | 本地 JSON 持久化、导入 / 备份 / 兼容迁移 |
 | `Engine.cs` | **共享排版 + GDI 渲染引擎**、整纸拼版、203dpi 点阵预览 |
 | `PrintService.cs` | Windows GDI 打印、纸张匹配、自动分页、校准页 |
