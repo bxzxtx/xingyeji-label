@@ -67,4 +67,8 @@ print('exe md5 :', exe_md5, flush=True)
 print('zip内 md5:', inner_md5, flush=True)
 print('md5 一致:', exe_md5 == inner_md5, flush=True)
 print('zip sha256:', sha, flush=True)
+
+# 5) 非单文件版 + NSIS 安装版（多文件 zip + Setup.exe）
+step('VARIANTS', [PY, os.path.join(ROOT, 'tools', 'build_variants.py')],
+     'XingYeJiLabel-Setup.exe', timeout=300)
 print('ALL DONE', flush=True)

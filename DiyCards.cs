@@ -375,8 +375,8 @@ namespace XingYeJiLabel
       };
       header.Controls.Add(cmbFont);
 
-      // 56px：40px 时「0.0」被上下调节按钮压住显示不全（用户截图实测）
-      numMm = new WheelNumeric { Minimum = 0, Maximum = 20, DecimalPlaces = 1, Increment = 0.5M, Value = (decimal)(row.mm > 0 ? row.mm : 0), Width = 56, Margin = new Padding(0, 2, 2, 0) };
+      // 62px：56px 在 125%/150% DPI 下「0.0」仍被上下调节按钮压住显示不全（用户截图实测）
+      numMm = new WheelNumeric { Minimum = 0, Maximum = 20, DecimalPlaces = 1, Increment = 0.5M, Value = (decimal)(row.mm > 0 ? row.mm : 0), Width = 62, Margin = new Padding(0, 2, 2, 0) };
       tip.SetToolTip(numMm, "字号 mm，0 = 跟随全局字号");
       numMm.ValueChanged += delegate { Row.mm = (double)numMm.Value; owner.NotifyChanged(); };
       header.Controls.Add(numMm);
@@ -385,8 +385,8 @@ namespace XingYeJiLabel
       chkBold.CheckedChanged += delegate { Row.bold = chkBold.Checked; owner.NotifyChanged(); };
       header.Controls.Add(chkBold);
 
-      // 78px：60px 时「默认对齐」被裁成「默认对」（用户截图实测）
-      cmbAlign = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 78, Margin = new Padding(2, 2, 2, 0) };
+      // 92px：78px 在 Win7 125%/150% DPI 下「默认对齐」仍被裁成「默认对」（用户截图实测）
+      cmbAlign = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 92, Margin = new Padding(2, 2, 2, 0) };
       cmbAlign.Items.AddRange(new object[] { "默认对齐", "居中", "右" });
       cmbAlign.SelectedIndex = row.align < 0 || row.align > 2 ? 0 : row.align;
       tip.SetToolTip(cmbAlign, "默认对齐 = 按全局「水平居中」设置；居中 / 右 = 本条单独指定");

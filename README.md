@@ -110,14 +110,25 @@
 | `WheelNumeric.cs` | 禁用滚轮改值的数值输入框 |
 | `License.cs` / `LicenseForm.cs` | 离线机器码授权：RSA 验签、试用期、到期提醒与免费换发引导 |
 | `tools/LicenseGen.cs` | 开发者发码工具：**双击直接运行 = 交互模式**（粘贴机器码 → 选到期 → 出注册码，可连续发码，不闪退）；也支持命令行 `sign 机器码 [到期|0] [用户名]`（默认一年）；私钥 `license_private.xml` 保密 |
-| `build.ps1` | 用系统自带 csc 重新编译，无需 Visual Studio |
+| `build.ps1` | 用系统自带 csc 重新编译单文件版，无需 Visual Studio |
+| `tools/build_variants.py` | 构建非单文件绿色版（`XingYeJiLabel.Shared.dll` + exe）与 NSIS 安装版 |
+| `tools/setup.nsi` | NSIS 安装脚本：可选安装位置、开始菜单/桌面快捷方式、卸载程序 |
 | `tests/smoke.ps1` | 无界面冒烟测试（旧功能） |
 | `tests/_verify_build.ps1` | 专项回归（纸张/拼版/预览比例/滚轮/队列实时重建/尺寸协调/预览首格，28 项断言） |
+
+## 三种发行包
+
+| 包 | 文件 | 说明 |
+| --- | --- | --- |
+| 单文件绿色版 | `XingYeJiLabel.zip` | 仅一个 exe（+ `.config`），解压即用 |
+| 非单文件绿色版 | `XingYeJiLabel-multi-win.zip` | `XingYeJiLabel.exe` + `XingYeJiLabel.Shared.dll` + `.config` + 图标 + 使用说明，DLL 必须与 exe 同目录 |
+| 标准安装版 | `XingYeJiLabel-Setup.exe` | NSIS 生成，可选择安装位置，创建开始菜单/桌面快捷方式与「卸载程序」，卸载保留用户数据 |
 
 ## 重新编译
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1
+python tools\build_variants.py
 powershell -ExecutionPolicy Bypass -File tests\smoke.ps1
 ```
 

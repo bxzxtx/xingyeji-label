@@ -10,12 +10,14 @@ store = os.path.join(root, 'DataStore.cs')
 eng = os.path.join(root, 'Engine.cs')
 diy = os.path.join(root, 'DiyCards.cs')
 model = os.path.join(root, 'Model.cs')
+theme = os.path.join(root, 'Theme.cs')
 logic_bak = logic + '.ncbak'
 main_bak  = main + '.ncbak'
 store_bak = store + '.ncbak'
 eng_bak = eng + '.ncbak'
 diy_bak = diy + '.ncbak'
 model_bak = model + '.ncbak'
+theme_base_bak = theme + '.basebak'
 
 def run_verify():
     p = subprocess.run(['powershell', '-ExecutionPolicy', 'Bypass', '-File',
@@ -30,6 +32,8 @@ def restore():
     shutil.copy(store_bak, store)
     shutil.copy(eng_bak, eng)
     shutil.copy(model_bak, model)
+    if os.path.exists(theme_base_bak):
+        shutil.copy(theme_base_bak, theme)
 
 shutil.copy(logic, logic_bak)
 shutil.copy(main, main_bak)
@@ -37,6 +41,7 @@ shutil.copy(store, store_bak)
 shutil.copy(eng, eng_bak)
 shutil.copy(diy, diy_bak)
 shutil.copy(model, model_bak)
+shutil.copy(theme, theme_base_bak)
 fails = []
 try:
     # 1) 对话框：去掉 EndEdit 与 kind 写入 → kind+commit 断言应变红
@@ -1391,6 +1396,60 @@ try:
     os.remove(diybak105)
     restore()
 
+    # ---- case106：编辑清单双击/添加后恢复「跳回第一个」→ 断言应变红 ----
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('int keepSel = resetPosition ? -1 : lstPresets.SelectedIndex;',
+                  'int keepSel = -1;   // negative106: reset to first')
+    l = l.replace('int keepTop = resetPosition ? 0 : lstPresets.TopIndex;',
+                  'int keepTop = 0;   // negative106: reset scroll')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case106: 期望变红但 VERIFY OK')
+    else:
+        print('case106 变红 OK (list edit keep position)')
+    restore()
+
+    # ---- case107：DIY 全局字号说明放回表单之前 + 不折行 → 断言应变红 ----
+    l = open(logic, encoding='utf-8').read()
+    l = l.replace('WrapContents = true, Margin = new Padding(0), Padding = new Padding(2, 4, 2, 2)',
+                  'WrapContents = false, Margin = new Padding(0), Padding = new Padding(0, 4, 0, 0)')
+    l = l.replace('diyOpts.Controls.Add(numDiyMm);\n      diyOpts.Controls.Add(mmTip);',
+                  'diyOpts.Controls.Add(mmTip);\n      diyOpts.Controls.Add(numDiyMm);')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case107: 期望变红但 VERIFY OK')
+    else:
+        print('case107 变红 OK (diy global options order)')
+    restore()
+
+    # ---- case108：Dock=Fill 按钮不自动缩字号 → 断言应变红 ----
+    t = open(theme, encoding='utf-8').read().replace('    FitButtonFont(b);', '    // FitButtonFont(b); // negative108')
+    open(theme, 'w', encoding='utf-8').write(t)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case108: 期望变红但 VERIFY OK')
+    else:
+        print('case108 变红 OK (dock button font fit)')
+    restore()
+
+    # ---- case109：首次运行授权初始化早于 BuildStatus 且无空守卫 → 断言应变红 ----
+    l = open(logic, encoding='utf-8').read().replace(
+        'private void Status(string s) { if (statusText != null) statusText.Text = s; }',
+        'private void Status(string s) { statusText.Text = s; }   // negative109')
+    m = open(main, encoding='utf-8').read()
+    m = m.replace('      InitializeLicense();\n', '')
+    m = m.replace('      BuildStatus();\n', '      InitializeLicense();   // negative109: before BuildStatus\n      BuildStatus();\n')
+    open(logic, 'w', encoding='utf-8').write(l)
+    open(main, 'w', encoding='utf-8').write(m)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case109: 期望变红但 VERIFY OK')
+    else:
+        print('case109 变红 OK (license init order)')
+    restore()
+
     shutil.copy(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29', os.path.join(root, 'WheelNumeric.cs'))
     os.remove(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29')
 finally:
@@ -1404,7 +1463,7 @@ finally:
         shutil.copy(theme + '.ncbak19', theme)
         os.remove(theme + '.ncbak19')
     restore()
-    for f in (logic_bak, main_bak, store_bak, eng_bak, diy_bak, model_bak):
+    for f in (logic_bak, main_bak, store_bak, eng_bak, diy_bak, model_bak, theme_base_bak):
         if os.path.exists(f):
             os.remove(f)
 
@@ -1415,4 +1474,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：105 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：109 个 case 全部证明会变红，还原后复绿')

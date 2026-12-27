@@ -6,27 +6,27 @@ using System.Windows.Forms;
 // 轻量现代主题：零依赖、无资源文件、无第三方 DLL，纯 WinForms 原生样式。
 // 设计约束：Win7 SP1 + .NET 3.5 可编译；不动业务逻辑；既有 96DPI 基线缩放照常生效。
 // 用法：窗体控件构建完成后调用 Theme.Apply(this)。
-internal static class Theme
+public static class Theme
 {
   // 中性浅灰底 + 蓝色强调色；不引入深色模式，避免 GDI+ 自绘与 Win7 兼容风险
-  internal static readonly Color Page = Color.FromArgb(247, 249, 252);
-  internal static readonly Color Surface = Color.White;
-  internal static readonly Color Border = Color.FromArgb(220, 227, 235);
-  internal static readonly Color Text = Color.FromArgb(31, 41, 55);
-  internal static readonly Color Muted = Color.FromArgb(107, 119, 133);
-  internal static readonly Color Accent = Color.FromArgb(37, 99, 235);
-  internal static readonly Color AccentHover = Color.FromArgb(29, 78, 216);
-  internal static readonly Color AccentSoft = Color.FromArgb(232, 240, 254);
+  public static readonly Color Page = Color.FromArgb(247, 249, 252);
+  public static readonly Color Surface = Color.White;
+  public static readonly Color Border = Color.FromArgb(220, 227, 235);
+  public static readonly Color Text = Color.FromArgb(31, 41, 55);
+  public static readonly Color Muted = Color.FromArgb(107, 119, 133);
+  public static readonly Color Accent = Color.FromArgb(37, 99, 235);
+  public static readonly Color AccentHover = Color.FromArgb(29, 78, 216);
+  public static readonly Color AccentSoft = Color.FromArgb(232, 240, 254);
   // 网格线：此前 #E5EAF0 太淡，Win7 上几乎看不见；加深到 #B9C4D0，横竖线都清晰可辨
-  internal static readonly Color GridLine = Color.FromArgb(185, 196, 208);
-  internal static readonly Color Stripe = Color.FromArgb(250, 252, 254);
-  internal static readonly Color Header = Color.FromArgb(241, 245, 249);
+  public static readonly Color GridLine = Color.FromArgb(185, 196, 208);
+  public static readonly Color Stripe = Color.FromArgb(250, 252, 254);
+  public static readonly Color Header = Color.FromArgb(241, 245, 249);
 
   private static bool rendererSet;
 
   // 递归给窗体及子控件套用主题。带 Tag 的按钮都是筛选 chip（由 Update*ChipStyles 单独着色），
   // 这里跳过以免把选中态冲掉。
-  internal static void Apply(Control root)
+  public static void Apply(Control root)
   {
     if (root == null) return;
     Form f = root as Form;
@@ -71,7 +71,45 @@ internal static class Theme
            t == "保存" || t == "确定";
   }
 
-  internal static void StyleButton(Button b)
+  private static readonly System.Collections.Generic.Dictionary<Button, Font> baseFonts =
+    new System.Collections.Generic.Dictionary<Button, Font>();
+  private static bool fittingFont;
+
+  // Dock=Fill 的按钮不能靠加宽解决（宽度由父容器决定），改为按实测文字宽度自动缩字号，
+  // 保证 Win7 125%/150% DPI + 缺失「Microsoft YaHei UI」字体回退时 4 个汉字仍完整显示
+  //（用户截图：「加入队列 / 更新预设 / 编辑预设 / 存为预设 / 删除预设」都被截成 3 个字）。
+  public static void FitButtonFont(Button b)
+  {
+    if (fittingFont || b == null || b.Dock == DockStyle.None || b.Text == null || b.Text.Length == 0) return;
+    fittingFont = true;
+    try
+    {
+      Font baseFont;
+      if (!baseFonts.TryGetValue(b, out baseFont))
+      {
+        baseFont = b.Font;
+        baseFonts[b] = baseFont;
+        b.Resize += delegate(object s, EventArgs e) { FitButtonFont(s as Button); };
+        b.Disposed += delegate(object s, EventArgs e) { baseFonts.Remove(s as Button); };
+      }
+      int avail = b.ClientSize.Width - 10;
+      if (avail <= 0) return;
+      float size = baseFont.Size;
+      while (size > 6.0f)
+      {
+        using (Font f = new Font(baseFont.FontFamily, size, baseFont.Style, baseFont.Unit))
+          if (TextRenderer.MeasureText(b.Text, f).Width <= avail) break;
+        size -= 0.5f;
+      }
+      // 不用 Font.Equals（不同实例可能判不等导致反复赋值→Resize→重入死循环）
+      if (Math.Abs(b.Font.Size - size) > 0.01f)
+        using (Font fit = new Font(baseFont.FontFamily, size, baseFont.Style, baseFont.Unit))
+          b.Font = fit;
+    }
+    finally { fittingFont = false; }
+  }
+
+  public static void StyleButton(Button b)
   {
     if (b == null) return;
     // DPI-aware 后字体按真实 DPI 渲染变大（125% 下 9pt≈15px），硬编码宽度装不下中文按钮
@@ -83,6 +121,7 @@ internal static class Theme
       if (b.Width < needW) b.Width = needW;
       if (b.Height < needH) b.Height = needH;
     }
+    FitButtonFont(b);
     bool primary = IsPrimary(b);
     b.FlatStyle = FlatStyle.Flat;
     b.FlatAppearance.BorderSize = 1;
@@ -108,7 +147,7 @@ internal static class Theme
   }
 
   // 筛选 chip：选中态用浅蓝底 + 蓝字 + 蓝边，未选中白底灰字（替代原 SystemColors.Control 灰块）
-  internal static void Chip(Button b, bool on)
+  public static void Chip(Button b, bool on)
   {
     if (b == null) return;
     b.FlatStyle = FlatStyle.Flat;
@@ -119,7 +158,7 @@ internal static class Theme
     b.UseVisualStyleBackColor = false;
   }
 
-  internal static void StyleGrid(DataGridView g)
+  public static void StyleGrid(DataGridView g)
   {
     if (g == null) return;
     // 双缓冲：DataGridView 默认不缓冲，行多时逐行重绘会"一页页翻"；反射设置（属性为 protected）

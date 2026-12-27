@@ -98,7 +98,6 @@ namespace XingYeJiLabel
       LabelBuilder.FieldOrderProd = d.fieldOrderProd;   // 字段顺序注入打印引擎（空 = 默认序）
       LabelBuilder.FieldOrderOpen = d.fieldOrderOpen;
       Text = "星野集标签打印 · 40×30mm · GDI 矢量文字";
-      InitializeLicense();   // 试用期起点 + 注册码状态 + 标题栏提示（必须在 Text= 之后，否则提示后缀被覆盖）
       // 窗口/任务栏图标 = exe 内嵌的 app.ico（/win32icon 编译进资源）
       try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location); }
       catch { }
@@ -119,6 +118,10 @@ namespace XingYeJiLabel
       BuildMenu();
       BuildBody();
       BuildStatus();
+      // 试用期起点 + 注册码状态 + 标题栏提示：必须在 Text= 与 BuildStatus() 之后——
+      // 首次运行会写 trialFirstRun 并调用 Save()→Status()，此前放在构造函数开头时
+      // statusText 尚未创建，导致「未将对象引用设置到对象的实例」（用户首次打开报错）。
+      InitializeLicense();
       BindAll();
       ApplyLock();   // 默认锁定编辑，解锁入口在顶部「编辑」菜单
       RefreshPreview();
@@ -603,6 +606,7 @@ namespace XingYeJiLabel
       {
         Text = "加入队列",
         Dock = DockStyle.Fill,
+        Font = new Font("Microsoft YaHei", 9f),
         UseVisualStyleBackColor = true
       };
       btnAddListQueue.Click += delegate { AddListToQueue(); };
@@ -993,7 +997,7 @@ namespace XingYeJiLabel
       diyBar.Controls.Add(btnDiySample);
       // 自由填写 DIY 的全局排版行：与新增/编辑 DIY 预设弹窗的 diyOpts 一一对应，
       // 选中 DIY 预设切到这里时，水平/垂直居中、竖排、加粗、字号全部按该预设回填
-      FlowLayoutPanel diyOptsRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0), Padding = new Padding(2, 0, 2, 2) };
+      FlowLayoutPanel diyOptsRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Margin = new Padding(0), Padding = new Padding(2, 0, 2, 2) };
       cmbBFreeOrient = new WheelCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 64, Margin = new Padding(2, 0, 6, 0) };
       cmbBFreeOrient.Items.AddRange(new object[] { "横版", "竖版" });
       cmbBFreeOrient.SelectedIndex = 0;
@@ -1001,8 +1005,8 @@ namespace XingYeJiLabel
       chkBFreeVCenter = new CheckBox { Text = "垂直居中", AutoSize = true, Margin = new Padding(2, 3, 6, 0) };
       chkBFreeVert = new CheckBox { Text = "垂直显示", AutoSize = true, Margin = new Padding(2, 3, 6, 0) };
       chkBFreeBold = new CheckBox { Text = "加粗", AutoSize = true, Margin = new Padding(2, 3, 6, 0) };
-      numBFreeMm = new WheelNumeric { Minimum = 0, Maximum = 20, DecimalPlaces = 1, Increment = 0.5M, Value = 0, Width = 64, Margin = new Padding(2, 0, 2, 0) };
-      Label bFreeMmTip = new Label { Text = "mm（0=全局）", AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(2, 5, 0, 0) };
+      numBFreeMm = new WheelNumeric { Minimum = 0, Maximum = 20, DecimalPlaces = 1, Increment = 0.5M, Value = 0, Width = 76, Margin = new Padding(2, 0, 2, 0) };
+      Label bFreeMmTip = new Label { Text = "全局字号 mm（0=跟随排版）", AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(2, 5, 0, 0) };
       diyOptsRow.Controls.Add(cmbBFreeOrient);
       diyOptsRow.Controls.Add(chkBFreeHCenter);
       diyOptsRow.Controls.Add(chkBFreeVCenter);
@@ -1059,8 +1063,10 @@ namespace XingYeJiLabel
         if (qb != null)
         {
           qb.Dock = DockStyle.Fill;
-          qb.Margin = new Padding(1, 2, 1, 2);
-          if (qb.Font.Size > 8.5f) qb.Font = new Font("Microsoft YaHei UI", 8.5f);
+          qb.Margin = new Padding(0, 2, 0, 2);
+          // Win7 没有「Microsoft YaHei UI」（Win8 才引入），回退字体更宽会把 4 字截成 3 字；
+          // 用 Win7 自带的「Microsoft YaHei」并由 Theme.FitButtonFont 按实测宽度动态兜底
+          qb.Font = new Font("Microsoft YaHei", 8.25f);
         }
       }
 

@@ -378,8 +378,14 @@ internal static class Verify
       Count(engCs, "top + i * rowStep") >= 1, "preset rowGap");
     Check("条目间距应用于经典版式（源码级）",
       engCs.IndexOf("yPos += rowH + rowGap;") >= 1, "classic rowGap");
-    Check("编辑清单改为左右栏：条目只读+加减按钮+预设库双击添加（源码级）",
-      logicCs.IndexOf("预设库（搜索框可按名称/拼音筛选；双击添加到左侧）") >= 0 &&
+    Check("编辑清单改为左右栏：条目只读+加减按钮+预设库双击/单击添加且保持原位置（源码级）",
+      logicCs.IndexOf("预设库（双击或点「添加」加入左侧；搜索框可按名称/拼音筛选）") >= 0 &&
+      logicCs.IndexOf("Button btnAddPreset = new Button { Text = \"＋ 添加到清单\"") >= 0 &&
+      logicCs.IndexOf("private void AddSelectedPreset()") >= 0 &&
+      logicCs.IndexOf("lstPresets.DoubleClick += delegate { AddSelectedPreset(); };") >= 0 &&
+      logicCs.IndexOf("btnAddPreset.Click += delegate { AddSelectedPreset(); };") >= 0 &&
+      logicCs.IndexOf("int keepSel = resetPosition ? -1 : lstPresets.SelectedIndex;") >= 0 &&
+      logicCs.IndexOf("int keepTop = resetPosition ? 0 : lstPresets.TopIndex;") >= 0 &&
       logicCs.IndexOf("p.name + \"（已在清单中）\"") >= 0 &&
       logicCs.IndexOf("if (it.name == pname) return;") >= 0, "list edit two-col");
     Check("编辑清单条目列不再使用下拉（源码级）",
@@ -995,7 +1001,7 @@ internal static class Verify
     Check("编辑清单预设库搜索：复用 WebLikeSearch + 过滤列表索引不错位（源码级）",
       logicCs.IndexOf("internal static bool WebLikeSearch(Preset p, string q)") >= 0 &&
       logicCs.IndexOf("private TextBox presetSearch;") >= 0 &&
-      logicCs.IndexOf("presetSearch.TextChanged += delegate { RefreshRight(); };") >= 0 &&
+      logicCs.IndexOf("presetSearch.TextChanged += delegate { RefreshRight(true); };") >= 0 &&
       logicCs.IndexOf("if (MainForm.WebLikeSearch(p, q)) visiblePresets.Add(p);") >= 0 &&
       logicCs.IndexOf("Preset p = e.Index < visiblePresets.Count ? visiblePresets[e.Index] : null;") >= 0 &&
       logicCs.IndexOf("string pname = visiblePresets[i].name;") >= 0, "list edit search");
@@ -1307,7 +1313,7 @@ internal static class Verify
       modelCs.IndexOf("public bool diyVCenter = false;") >= 0 &&
       modelCs.IndexOf("p.diyVCenter = diyVCenter;") >= 0 &&
       storeCs.IndexOf("p.diyVCenter = Json.Bool(Json.Get(o, \"diyVCenter\"), false);") >= 0 &&
-      logicCs.IndexOf("chkDiyVCenter = new CheckBox { Text = \"垂直居中\", AutoSize = true };") >= 0 &&
+      logicCs.IndexOf("chkDiyVCenter = new CheckBox { Text = \"垂直居中\", AutoSize = true, Margin = new Padding(2, 3, 6, 0) };") >= 0 &&
       logicCs.IndexOf("diyOpts.Controls.Add(chkDiyVCenter);") >= 0 &&
       logicCs.IndexOf("chkDiyVCenter.Checked = p != null && p.diyVCenter;") >= 0 &&
       logicCs.IndexOf("chkDiyVCenter.CheckedChanged += pvRefresh;") >= 0 &&
@@ -1413,12 +1419,23 @@ internal static class Verify
       diyCardsCs.IndexOf("if (ed.Width < 60)") >= 0 &&
       diyCardsCs.IndexOf("if (h > lineH * 40 + 8) h = lineH * 40 + 8;") >= 0, "para editor height recompute");
 
-    // 控件宽度（用户截图：字号 0.0 显示不全、默认对齐被裁成「默认对」）
+    // 控件宽度（用户截图：字号 0.0 显示不全、默认对齐被裁成「默认对」、全局字号行与按钮文字截断）
     Check("DIY 工具栏字号/对齐下拉与主窗、弹窗字号框加宽（源码级）",
-      diyCardsCs.IndexOf("row.mm : 0), Width = 56,") >= 0 &&
-      diyCardsCs.IndexOf("Width = 78, Margin") >= 0 &&
-      logicCs.IndexOf("Value = 0, Width = 68 };") >= 0 &&
-      mainCs.IndexOf("Value = 0, Width = 64, Margin") >= 0, "diy toolbar widths");
+      diyCardsCs.IndexOf("row.mm : 0), Width = 62,") >= 0 &&
+      diyCardsCs.IndexOf("Width = 92, Margin") >= 0 &&
+      logicCs.IndexOf("Value = 0, Width = 76, Margin") >= 0 &&
+      mainCs.IndexOf("Value = 0, Width = 76, Margin") >= 0, "diy toolbar widths");
+    Check("DIY 全局字号说明在输入框之后 + 自动折行（源码级）",
+      logicCs.IndexOf("WrapContents = true, Margin = new Padding(0), Padding = new Padding(2, 4, 2, 2)") >= 0 &&
+      logicCs.IndexOf("diyOpts.Controls.Add(numDiyMm);\n      diyOpts.Controls.Add(mmTip);") >= 0 &&
+      mainCs.IndexOf("FlowLayoutPanel diyOptsRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true") >= 0,
+      "diy global options order");
+    Check("Dock=Fill 按钮按实测字宽自动缩字号 + Win7 自带雅黑（源码级）",
+      themeCs.IndexOf("public static void FitButtonFont(Button b)") >= 0 &&
+      themeCs.IndexOf("baseFonts.TryGetValue(b, out baseFont)") >= 0 &&
+      themeCs.IndexOf("while (size > 6.0f)") >= 0 &&
+      mainCs.IndexOf("qb.Font = new Font(\"Microsoft YaHei\", 8.25f);") >= 0,
+      "dock button font fit");
 
     // 内置标签清空：只保留 3 个示例（生产/开封/DIY），且用户清空后不再自动回填
     Check("内置标签清空只保留 3 个示例且不再自动回填",
@@ -1534,6 +1551,12 @@ internal static class Verify
       licCs.IndexOf(" NormMachine(") >= 0 &&
       licCs.IndexOf("s.codeExpired = true;") >= 0,
       "license module");
+    Check("首次运行授权初始化不空引用（BuildStatus 后调用 + Status/Save 空守卫，源码级）",
+      mainCs.IndexOf("BuildStatus();") >= 0 &&
+      mainCs.IndexOf("InitializeLicense();") > mainCs.IndexOf("BuildStatus();") &&
+      logicCs.IndexOf("private void Status(string s) { if (statusText != null) statusText.Text = s; }") >= 0 &&
+      logicCs.IndexOf("if (statusPath != null) statusPath.Text = \"数据：\" + DataStore.DataPath;") >= 0,
+      "license init order");
     Check("试用与授权状态链（双备份最早者 + 注册表恢复 + 三处打印门禁，源码级）",
       logicCs.IndexOf("string.CompareOrdinal(file, reg) < 0 ? file : reg") >= 0 &&
       logicCs.IndexOf("License.RegGet(License.RegLicCode)") >= 0 &&

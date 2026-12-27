@@ -2081,11 +2081,12 @@ namespace XingYeJiLabel
 
     private void Save()
     {
-      try { DataStore.Save(d); statusPath.Text = "数据：" + DataStore.DataPath; }
+      try { DataStore.Save(d); if (statusPath != null) statusPath.Text = "数据：" + DataStore.DataPath; }
       catch (Exception ex) { Status("保存失败：" + ex.Message); }
     }
 
-    private void Status(string s) { statusText.Text = s; }
+    // 构造函数早期（BuildStatus 之前）也可能被 Save() 调到这里，空守卫防止空引用
+    private void Status(string s) { if (statusText != null) statusText.Text = s; }
 
     private void ExportData()
     {
@@ -2466,23 +2467,25 @@ namespace XingYeJiLabel
       diyAddMenu.Items.Add("段落", null, delegate { diyCards.AddEntry(true); });
       Button btnAddItem = new Button { Text = "+ 自定义条目 ▾", Width = 112, Height = 26 };
       btnAddItem.Click += delegate { diyAddMenu.Show(btnAddItem, new Point(0, btnAddItem.Height + 2)); };
-      FlowLayoutPanel diyOpts = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0), Padding = new Padding(0, 4, 0, 0) };
-      cmbDiyOrient = new WheelCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 64, Margin = new Padding(2, 0, 6, 0) };
+      // 全局排版行：WrapContents=true 允许窄窗自动折行，不再把右侧字号框裁掉；
+      // 字号说明文字放在输入框之后（此前说明在前、框在后，用户反馈「表单显示不全、说明应该在表单之后」）
+      FlowLayoutPanel diyOpts = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Margin = new Padding(0), Padding = new Padding(2, 4, 2, 2) };
+      cmbDiyOrient = new WheelCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 68, Margin = new Padding(2, 0, 6, 0) };
       cmbDiyOrient.Items.AddRange(new object[] { "横版", "竖版" });
       cmbDiyOrient.SelectedIndex = 0;
-      chkDiyCenter = new CheckBox { Text = "水平居中", AutoSize = true };
-      chkDiyVCenter = new CheckBox { Text = "垂直居中", AutoSize = true };
-      chkDiyVert = new CheckBox { Text = "垂直显示", AutoSize = true };
-      chkDiyBold = new CheckBox { Text = "加粗", AutoSize = true };
-      numDiyMm = new WheelNumeric { Minimum = 0, Maximum = 20, DecimalPlaces = 1, Value = 0, Width = 68 };
-      Label mmTip = new Label { Text = "字号mm（0=跟随排版）", AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(8, 8, 4, 0) };
+      chkDiyCenter = new CheckBox { Text = "水平居中", AutoSize = true, Margin = new Padding(2, 3, 6, 0) };
+      chkDiyVCenter = new CheckBox { Text = "垂直居中", AutoSize = true, Margin = new Padding(2, 3, 6, 0) };
+      chkDiyVert = new CheckBox { Text = "垂直显示", AutoSize = true, Margin = new Padding(2, 3, 6, 0) };
+      chkDiyBold = new CheckBox { Text = "加粗", AutoSize = true, Margin = new Padding(2, 3, 6, 0) };
+      numDiyMm = new WheelNumeric { Minimum = 0, Maximum = 20, DecimalPlaces = 1, Value = 0, Width = 76, Margin = new Padding(2, 0, 4, 0) };
+      Label mmTip = new Label { Text = "全局字号 mm（0=跟随排版）", AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(2, 5, 4, 0) };
       diyOpts.Controls.Add(cmbDiyOrient);
       diyOpts.Controls.Add(chkDiyCenter);
       diyOpts.Controls.Add(chkDiyVCenter);
       diyOpts.Controls.Add(chkDiyVert);
       diyOpts.Controls.Add(chkDiyBold);
-      diyOpts.Controls.Add(mmTip);
       diyOpts.Controls.Add(numDiyMm);
+      diyOpts.Controls.Add(mmTip);
       diyEditor.Controls.Add(diyTip);
       diyEditor.Controls.Add(chips);
       diyEditor.Controls.Add(diyCards);
@@ -3600,7 +3603,7 @@ namespace XingYeJiLabel
       // ---- 右栏：预设库 ----
       Label capR = new Label
       {
-        Text = "预设库（搜索框可按名称/拼音筛选；双击添加到左侧）",
+        Text = "预设库（双击或点「添加」加入左侧；搜索框可按名称/拼音筛选）",
         Dock = DockStyle.Top, Height = 24, Padding = new Padding(4, 6, 0, 0), ForeColor = Color.DimGray
       };
       lstPresets = new ListBox();
@@ -3644,18 +3647,10 @@ namespace XingYeJiLabel
         }
         if (sel) e.DrawFocusRectangle();
       };
-      lstPresets.DoubleClick += delegate
-      {
-        int i = lstPresets.SelectedIndex;
-        if (i < 0 || i >= visiblePresets.Count) return;
-        string pname = visiblePresets[i].name;
-        foreach (ListItem it in items)
-          if (it.name == pname) return;   // 已在清单中：忽略，防重复
-        items.Add(new ListItem(pname, 1, true));
-        RefreshLeft(); RefreshRight();
-        // 自动选中刚加的行，方便接着点份数
-        if (grid.Rows.Count > 0) grid.CurrentCell = grid.Rows[grid.Rows.Count - 1].Cells["Name"];
-      };
+      lstPresets.DoubleClick += delegate { AddSelectedPreset(); };
+      // 单击「添加」按钮与双击等价：不用每次都双击，且都保持预设库原位置
+      Button btnAddPreset = new Button { Text = "＋ 添加到清单", Dock = DockStyle.Bottom, Height = 34 };
+      btnAddPreset.Click += delegate { AddSelectedPreset(); };
       // 表头：与行内类型列同宽（按行高比例），DPI 缩放下分隔线始终对齐
       Panel presetHead = new Panel { Dock = DockStyle.Top, Height = 24, BackColor = Theme.Header };
       Label hName = new Label
@@ -3684,8 +3679,9 @@ namespace XingYeJiLabel
       // 预设库搜索框：Dock=Top 后添加者更靠上，所以插入顺序 lstPresets→presetHead→presetSearch→capR，
       // 视觉从上到下为 标题→搜索→表头→列表。
       presetSearch = new TextBox { Dock = DockStyle.Top, Height = 26, Margin = new Padding(0), ForeColor = Theme.Text };
-      presetSearch.TextChanged += delegate { RefreshRight(); };
+      presetSearch.TextChanged += delegate { RefreshRight(true); };
       Panel rightHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(4) };
+      rightHost.Controls.Add(btnAddPreset);
       rightHost.Controls.Add(lstPresets);
       rightHost.Controls.Add(presetHead);
       rightHost.Controls.Add(presetSearch);
@@ -3754,10 +3750,30 @@ namespace XingYeJiLabel
         grid.Rows.Add(new object[] { it.name, "−", it.qty, "+", "×" });
     }
 
-    private void RefreshRight()
+    // 双击或点「添加」把当前选中预设加入左侧清单；两种入口共用，且不改变预设库选中项与滚动位置
+    private void AddSelectedPreset()
+    {
+      int i = lstPresets.SelectedIndex;
+      if (i < 0 || i >= visiblePresets.Count) return;
+      string pname = visiblePresets[i].name;
+      foreach (ListItem it in items)
+        if (it.name == pname) return;   // 已在清单中：忽略，防重复
+      items.Add(new ListItem(pname, 1, true));
+      RefreshLeft(); RefreshRight();
+      // 自动选中刚加的行，方便接着点份数（右侧预设库的选中位置由 RefreshRight 保持）
+      if (grid.Rows.Count > 0) grid.CurrentCell = grid.Rows[grid.Rows.Count - 1].Cells["Name"];
+    }
+
+    private void RefreshRight() { RefreshRight(false); }
+
+    private void RefreshRight(bool resetPosition)
     {
       // 按搜索框过滤（复用主界面同一套 WebLikeSearch：名称/全拼/首字母/字母子序列），
       // 结果同步进 visiblePresets，ListBox 的索引与它一一对应，绘制/双击都按它取。
+      // 添加/删除清单条目后只刷新「（已在清单中）」标记，必须保留原选中项与 TopIndex，
+      // 否则 Items.Clear() 会把选中与滚动重置到第一个（用户反馈的「双击添加后跳回第一个」）。
+      int keepSel = resetPosition ? -1 : lstPresets.SelectedIndex;
+      int keepTop = resetPosition ? 0 : lstPresets.TopIndex;
       string q = presetSearch == null ? "" : presetSearch.Text.Trim().ToLowerInvariant();
       visiblePresets.Clear();
       foreach (Preset p in presets)
@@ -3766,7 +3782,10 @@ namespace XingYeJiLabel
       lstPresets.Items.Clear();
       foreach (Preset p in visiblePresets)
         lstPresets.Items.Add(InList(p.name) ? p.name + "（已在清单中）" : p.name);
+      if (keepSel >= visiblePresets.Count) keepSel = visiblePresets.Count - 1;
       lstPresets.EndUpdate();
+      if (keepSel >= 0) lstPresets.SelectedIndex = keepSel;
+      if (visiblePresets.Count > 0) lstPresets.TopIndex = Math.Max(0, Math.Min(keepTop, visiblePresets.Count - 1));
     }
 
     private bool InList(string pname)
