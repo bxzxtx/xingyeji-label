@@ -52,10 +52,16 @@ namespace XingYeJiLabel
 
     public static Font MakeFont(string name, double sizeMm, bool bold, double pxPerMm)
     {
-      string family = string.IsNullOrEmpty(name) ? "宋体" : name;
+      string family = FontCatalog.FamilyOf(string.IsNullOrEmpty(name) ? "宋体" : name);
       float px = (float)(sizeMm * pxPerMm);
       if (px < 1) px = 1;
-      try { return new Font(family, px, StyleOf(bold), GraphicsUnit.Pixel); }
+      try
+      {
+        // 内置手写体：直接从 PrivateFontCollection 构造 Font，Win7 未安装也能渲染/打印
+        System.Drawing.FontFamily pf = PrivateFonts.Find(family);
+        if (pf != null) return new Font(pf, px, StyleOf(bold), GraphicsUnit.Pixel);
+        return new Font(family, px, StyleOf(bold), GraphicsUnit.Pixel);
+      }
       catch { return new Font("SimSun", px, StyleOf(bold), GraphicsUnit.Pixel); }
     }
 

@@ -17,6 +17,10 @@ public static class Theme
   public static readonly Color Accent = Color.FromArgb(37, 99, 235);
   public static readonly Color AccentHover = Color.FromArgb(29, 78, 216);
   public static readonly Color AccentSoft = Color.FromArgb(232, 240, 254);
+  // 悬停配色：浅蓝底 + 深蓝字（对比度约 5:1），边框保持恒定，不再出现「左/上边框消失」
+  public static readonly Color HoverBg = Color.FromArgb(219, 234, 254);
+  public static readonly Color HoverText = Color.FromArgb(29, 78, 216);
+  public static readonly Color PressBg = Color.FromArgb(191, 219, 254);
   // 网格线：此前 #E5EAF0 太淡，Win7 上几乎看不见；加深到 #B9C4D0，横竖线都清晰可辨
   public static readonly Color GridLine = Color.FromArgb(185, 196, 208);
   public static readonly Color Stripe = Color.FromArgb(250, 252, 254);
@@ -126,15 +130,20 @@ public static class Theme
     b.FlatStyle = FlatStyle.Flat;
     b.FlatAppearance.BorderSize = 1;
     b.FlatAppearance.BorderColor = primary ? Accent : Border;
+    b.FlatAppearance.MouseOverBackColor = primary ? AccentHover : HoverBg;
+    b.FlatAppearance.MouseDownBackColor = primary ? AccentHover : PressBg;
     b.BackColor = primary ? Accent : Surface;
     b.ForeColor = primary ? Color.White : Text;
     b.UseVisualStyleBackColor = false;
+    // 悬停只改背景色与文字色，四边边框保持恒定（此前改 BorderColor / Popup 立体效果
+    // 会让 Win7 上「左边和上边线消失」，用户实测反馈）
     b.MouseEnter += delegate(object s, EventArgs e)
     {
       Button x = s as Button;
       if (x == null || !x.Enabled) return;
-      x.BackColor = IsPrimary(x) ? AccentHover : AccentSoft;
-      x.FlatAppearance.BorderColor = Accent;
+      bool pm = IsPrimary(x);
+      x.BackColor = pm ? AccentHover : HoverBg;
+      x.ForeColor = pm ? Color.White : HoverText;
     };
     b.MouseLeave += delegate(object s, EventArgs e)
     {
@@ -142,7 +151,67 @@ public static class Theme
       if (x == null) return;
       bool pm = IsPrimary(x);
       x.BackColor = pm ? Accent : Surface;
-      x.FlatAppearance.BorderColor = pm ? Accent : Border;
+      x.ForeColor = pm ? Color.White : Text;
+    };
+  }
+
+  // DIY 条目工具按钮 / 排序小按钮：Flat + 恒定 1px 边框 + 悬停浅蓝底深蓝字（不再用 Popup）
+  public static void ToolButton(Button b)
+  {
+    if (b == null) return;
+    b.FlatStyle = FlatStyle.Flat;
+    b.FlatAppearance.BorderSize = 1;
+    b.FlatAppearance.BorderColor = Border;
+    b.FlatAppearance.MouseOverBackColor = HoverBg;
+    b.FlatAppearance.MouseDownBackColor = PressBg;
+    b.BackColor = Surface;
+    b.ForeColor = Text;
+    b.UseVisualStyleBackColor = false;
+    b.MouseEnter += delegate(object s, EventArgs e)
+    {
+      Button x = s as Button;
+      if (x != null && x.Enabled) { x.BackColor = HoverBg; x.ForeColor = HoverText; }
+    };
+    b.MouseLeave += delegate(object s, EventArgs e)
+    {
+      Button x = s as Button;
+      if (x != null) { x.BackColor = Surface; x.ForeColor = Text; }
+    };
+  }
+
+  // DataGridView 按钮列悬停着色：.NET 3.5 的 DataGridViewButtonCell 没有 FlatAppearance，
+  // 用 FlatStyle.Flat（四边恒定，不用 Popup 立体效果）+ 悬停追踪改 CellStyle 背景/文字色。
+  public static void StyleGridButtons(DataGridView g)
+  {
+    if (g == null) return;
+    int hoverRow = -1, hoverCol = -1;
+    foreach (DataGridViewColumn c in g.Columns)
+    {
+      DataGridViewButtonColumn bc = c as DataGridViewButtonColumn;
+      if (bc != null) bc.FlatStyle = FlatStyle.Flat;
+    }
+    g.CellMouseEnter += delegate(object s, DataGridViewCellEventArgs e)
+    {
+      if (e.RowIndex < 0 || !(g.Columns[e.ColumnIndex] is DataGridViewButtonColumn)) return;
+      hoverRow = e.RowIndex; hoverCol = e.ColumnIndex;
+      g.InvalidateCell(e.ColumnIndex, e.RowIndex);
+    };
+    g.CellMouseLeave += delegate(object s, DataGridViewCellEventArgs e)
+    {
+      int r = hoverRow, c = hoverCol;
+      hoverRow = -1; hoverCol = -1;
+      if (r >= 0 && c >= 0 && r < g.RowCount && c < g.ColumnCount) g.InvalidateCell(c, r);
+    };
+    g.CellFormatting += delegate(object s, DataGridViewCellFormattingEventArgs e)
+    {
+      if (e.RowIndex == hoverRow && e.ColumnIndex == hoverCol &&
+          e.ColumnIndex < g.Columns.Count && g.Columns[e.ColumnIndex] is DataGridViewButtonColumn)
+      {
+        e.CellStyle.BackColor = HoverBg;
+        e.CellStyle.ForeColor = HoverText;
+        e.CellStyle.SelectionBackColor = HoverBg;
+        e.CellStyle.SelectionForeColor = HoverText;
+      }
     };
   }
 
@@ -153,6 +222,8 @@ public static class Theme
     b.FlatStyle = FlatStyle.Flat;
     b.FlatAppearance.BorderSize = 1;
     b.FlatAppearance.BorderColor = on ? Accent : Border;
+    b.FlatAppearance.MouseOverBackColor = HoverBg;
+    b.FlatAppearance.MouseDownBackColor = PressBg;
     b.BackColor = on ? AccentSoft : Surface;
     b.ForeColor = on ? Accent : Text;
     b.UseVisualStyleBackColor = false;

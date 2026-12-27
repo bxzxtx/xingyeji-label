@@ -38,13 +38,8 @@ internal static class DlgGeoProbe
   private static void Main()
   {
     Application.EnableVisualStyles();
-    MainForm main = new MainForm();
-    main.StartPosition = FormStartPosition.Manual;
-    main.Bounds = new Rectangle(0, 0, 1000, 660);
-    main.Show();
-    Application.DoEvents();
-
-    AppData d = (AppData)Fld(main, "d");
+    // 不创建 MainForm：此前主窗 Show 后 DoEvents 偶发卡住，探针只需 AppData 做预览渲染
+    AppData d = AppData.CreateDefault();
 
     // 造一个与用户截图同构的 DIY 预设：行 / 键值对 / 段落
     Preset p = new Preset("geo_probe", "玉米馅", "diy", "常温", 7, "day", 1);
@@ -57,6 +52,7 @@ internal static class DlgGeoProbe
     p.diyItems.Add(new DiyRow { kind = "para", text = "这是一段很长的段落文字用于探针测量段落卡片的高度与空白，超宽会自动折行。" });
 
     List<string> groups = new List<string>();
+    Console.WriteLine("TRACE before create form"); Console.Out.Flush();
     object form = Activator.CreateInstance(typeof(PresetEditForm),
       BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public,
       null, new object[] { p, groups, "diy", d }, null);
@@ -64,7 +60,9 @@ internal static class DlgGeoProbe
     f.StartPosition = FormStartPosition.Manual;
     // 模拟真实打开：不预设 Bounds，让弹窗按自身 ClientSize/FitDialogHeight 逻辑上屏
     f.Location = new Point(60, 40);
+    Console.WriteLine("TRACE before show"); Console.Out.Flush();
     f.Show();
+    Console.WriteLine("TRACE after show"); Console.Out.Flush();
     Application.DoEvents();
     Application.DoEvents();
 
@@ -100,6 +98,50 @@ internal static class DlgGeoProbe
         " reservedH=" + chips.Height);
     }
     if (btnAdd != null) Console.WriteLine("INFO btnAdd bounds=" + btnAdd.Bounds + " top(rel diyEditor)=" + RelTo(btnAdd, diyEditor).Y);
+    foreach (Control top in f.Controls)
+    {
+      Console.WriteLine("TOP " + top.GetType().Name + " name=" + top.Name + " bounds=" + top.Bounds +
+        " relFormY=" + RelTo(top, f).Y + " bottom=" + (RelTo(top, f).Y + top.Height));
+      Console.Out.Flush();
+    }
+    TableLayoutPanel det = diyEditor as TableLayoutPanel;
+    if (det != null)
+    {
+      int[] drh = det.GetRowHeights();
+      Console.WriteLine("DIYEDITOR h=" + det.Height + " pref=" + det.GetPreferredSize(Size.Empty) + " rows=" + det.RowCount);
+      for (int ri = 0; ri < drh.Length; ri++)
+        Console.WriteLine("  DIYROW" + ri + " style=" + det.RowStyles[ri].SizeType + " set=" + det.RowStyles[ri].Height + " actual=" + drh[ri]);
+    }
+    foreach (Control c in diyEditor.Controls)
+    {
+      Console.WriteLine("DIYOPT " + c.GetType().Name + " row=" + det.GetRow(c) +
+        " text=" + (c.Text == null ? "" : c.Text.Replace("\n", " ")) +
+        " relEditorY=" + RelTo(c, diyEditor).Y + " bottom=" + (RelTo(c, diyEditor).Y + c.Height) +
+        " relFormBottom=" + (RelTo(c, f).Y + c.Height) +
+        " pref=" + c.GetPreferredSize(Size.Empty));
+      Console.Out.Flush();
+    }
+    foreach (Control c in f.Controls)
+      if (c is Panel && ((Panel)c).AutoScroll)
+        foreach (Control cc in c.Controls)
+        {
+          Console.WriteLine("BODYCHILD " + cc.GetType().Name + " relFormY=" + RelTo(cc, f).Y +
+            " h=" + cc.Height + " bottom=" + (RelTo(cc, f).Y + cc.Height));
+          TableLayoutPanel tt = cc as TableLayoutPanel;
+          if (tt != null)
+          {
+            Console.WriteLine("T rows=" + tt.RowCount + " padding=" + tt.Padding + " h=" + tt.Height);
+            int[] rhs = tt.GetRowHeights();
+            for (int ri = 0; ri < tt.RowStyles.Count; ri++)
+              Console.WriteLine("  TROW" + ri + " type=" + tt.RowStyles[ri].SizeType + " h=" + tt.RowStyles[ri].Height +
+                " actual=" + (ri < rhs.Length ? rhs[ri] : -1));
+            foreach (Control rc in tt.Controls)
+              Console.WriteLine("  TCELL " + rc.GetType().Name + " row=" + tt.GetRow(rc) + " col=" + tt.GetColumn(rc) +
+                " y=" + RelTo(rc, f).Y + " h=" + rc.Height + " bottom=" + (RelTo(rc, f).Y + rc.Height) +
+                " vis=" + rc.Visible + " margin=" + rc.Margin);
+          }
+          Console.Out.Flush();
+        }
 
     int i = 0;
     foreach (Control c in stack.Controls)
@@ -189,6 +231,5 @@ internal static class DlgGeoProbe
       " diyClientH=" + diy.ClientSize.Height);
 
     f.Close();
-    main.Close();
   }
 }

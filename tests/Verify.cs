@@ -378,16 +378,16 @@ internal static class Verify
       Count(engCs, "top + i * rowStep") >= 1, "preset rowGap");
     Check("条目间距应用于经典版式（源码级）",
       engCs.IndexOf("yPos += rowH + rowGap;") >= 1, "classic rowGap");
-    Check("编辑清单改为左右栏：条目只读+加减按钮+预设库双击/单击添加且保持原位置（源码级）",
-      logicCs.IndexOf("预设库（双击或点「添加」加入左侧；搜索框可按名称/拼音筛选）") >= 0 &&
-      logicCs.IndexOf("Button btnAddPreset = new Button { Text = \"＋ 添加到清单\"") >= 0 &&
-      logicCs.IndexOf("private void AddSelectedPreset()") >= 0 &&
-      logicCs.IndexOf("lstPresets.DoubleClick += delegate { AddSelectedPreset(); };") >= 0 &&
-      logicCs.IndexOf("btnAddPreset.Click += delegate { AddSelectedPreset(); };") >= 0 &&
+    Check("编辑清单改为左右栏：条目只读+加减按钮+预设库多选添加且保持原位置（源码级）",
+      logicCs.IndexOf("预设库（双击或 Ctrl/Shift 多选后点「添加」加入左侧；搜索可按名称/拼音筛选）") >= 0 &&
+      logicCs.IndexOf("Button btnAddPreset = new Button { Text = \"＋ 添加到清单（可多选）\"") >= 0 &&
+      logicCs.IndexOf("private void AddSelectedPresets()") >= 0 &&
+      logicCs.IndexOf("lstPresets.DoubleClick += delegate { AddSelectedPresets(); };") >= 0 &&
+      logicCs.IndexOf("btnAddPreset.Click += delegate { AddSelectedPresets(); };") >= 0 &&
       logicCs.IndexOf("int keepSel = resetPosition ? -1 : lstPresets.SelectedIndex;") >= 0 &&
       logicCs.IndexOf("int keepTop = resetPosition ? 0 : lstPresets.TopIndex;") >= 0 &&
       logicCs.IndexOf("p.name + \"（已在清单中）\"") >= 0 &&
-      logicCs.IndexOf("if (it.name == pname) return;") >= 0, "list edit two-col");
+      logicCs.IndexOf("if (InList(pname) || add.Contains(pname)) continue;") >= 0, "list edit two-col");
     Check("编辑清单条目列不再使用下拉（源码级）",
       logicCs.IndexOf("DataGridViewTextBoxColumn { Name = \"Name\", HeaderText = \"品名\", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, ReadOnly = true }") >= 0 &&
       logicCs.IndexOf("DataGridViewComboBoxColumn col = new DataGridViewComboBoxColumn();") < 0, "no combo in list edit");
@@ -712,7 +712,7 @@ internal static class Verify
       diyCardsCs.IndexOf("IconBtn(\"×\", small, delegate { owner.RemoveCard(this); })") >= 0, "diy swap 6 cols");
     Check("DIY 卡片下拉非 Flat 渲染 + 代号高亮着色（源码级）",
       diyCardsCs.IndexOf("DropDownStyle = ComboBoxStyle.DropDownList") >= 0 &&
-      mainCs.IndexOf("FlatStyle = FlatStyle.Flat }") < 0 &&
+      diyCardsCs.IndexOf("FlatStyle = FlatStyle.Popup") < 0 &&
       diyCardsCs.IndexOf("private static void Recolor(RichTextBox box)") >= 0 &&
       diyCardsCs.IndexOf("box.SelectionColor = TokenColor;") >= 0, "diy combo popup");
     Check("新增标签类型为第一项（源码级）",
@@ -792,10 +792,10 @@ internal static class Verify
       diyCardsCs.IndexOf("ResumeLayout(true);") >= 0 &&
       mainCs.IndexOf("if (content.HorizontalScroll.Visible) ch += SystemInformation.HorizontalScrollBarHeight;") >= 0,
       "diy scroll state machine");
-    Check("DIY 卡片视觉区隔（描边 + 工具栏浅色条 + 浅灰画布 + 间距 7px，源码级）",
-      diyCardsCs.IndexOf("e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);") >= 0 &&
-      diyCardsCs.IndexOf("header.BackColor = Color.FromArgb(219, 231, 244);") >= 0 &&
-      diyCardsCs.IndexOf("BackColor = Color.FromArgb(242, 244, 247);") >= 0,
+    Check("DIY 无边框视觉区隔（工具栏浅色带 + 间距 7px，源码级）",
+      diyCardsCs.IndexOf("e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);") < 0 &&
+      diyCardsCs.IndexOf("header.BackColor = Color.FromArgb(240, 245, 251);") >= 0 &&
+      diyCardsCs.IndexOf("y += c.Height + 7;") >= 0,
       "diy card separation");
     Check("DIY 工具栏排序：↑↓× 移到最末（＋日期/＋行尾之后，低频危险操作靠右，源码级）",
       diyCardsCs.IndexOf("header.Controls.Add(btnDate);") >= 0 &&
@@ -917,7 +917,7 @@ internal static class Verify
       logicCs.IndexOf("diyEditor.SuspendLayout();") >= 0 &&
       logicCs.IndexOf("t.ResumeLayout(false);") >= 0 &&
       logicCs.IndexOf("diyEditor.ResumeLayout(false);") >= 0 &&
-      logicCs.IndexOf("new RowStyle(SizeType.Absolute, 174)") >= 0 &&   // 卡片编辑器固定行高，TLP 不测它
+      logicCs.IndexOf("new RowStyle(SizeType.Absolute, DiyCardRowBase)") >= 0 &&   // 卡片编辑器基准行高，FitDialogHeight 按余量扩展
       logicCs.IndexOf("row.GetPreferredSize(Size.Empty).Height + row.Padding.Top + row.Padding.Bottom;") >= 0 &&
       logicCs.IndexOf("chips.AutoSize = false;") >= 0 &&
       logicCs.IndexOf("internal sealed class FormLabel : Label") >= 0 &&
@@ -1581,6 +1581,49 @@ internal static class Verify
       licGenCs.IndexOf("AddYears(1)") >= 0 && licGenCs.IndexOf("rsa.SignData(") >= 0 && licGenCs.IndexOf("\"SHA256\"") >= 0 &&
       buildPs.IndexOf("'License.cs'") >= 0 && buildPs.IndexOf("'LicenseForm.cs'") >= 0,
       "license persistence & toolchain");
+
+    // ---- v.50：DIY 无边框与底部空白回收 / 清单导入导出 / 多选添加 / 悬停配色 / 内置手写字体 ----
+    Check("DIY 去边框 + 弹窗底部空白让给条目编辑区（源码级）",
+      diyCardsCs.IndexOf("BorderStyle = BorderStyle.None;") >= 0 &&
+      diyCardsCs.IndexOf("e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);") < 0 &&
+      Count(diyCardsCs, "BorderStyle = BorderStyle.None,") >= 3 &&
+      logicCs.IndexOf("DiyCardRowBase = 174") >= 0 &&
+      logicCs.IndexOf("diyGrid.RowStyles[2].Height = DiyCardRowBase + extra;") >= 0 &&
+      logicCs.IndexOf("new RowStyle(SizeType.Absolute, 34))") >= 0,
+      "diy borderless & blank");
+    Check("备份导出含清单 + 导入同名清单询问覆盖/重命名/跳过（源码级）",
+      logicCs.IndexOf("Status(\"备份已导出（含 \" + d.lists.Count + \" 个清单）") >= 0 &&
+      logicCs.IndexOf("AskListConflict(this, inc.name, exists.items.Count, inc.items.Count)") >= 0 &&
+      logicCs.IndexOf("覆盖原清单") >= 0 && logicCs.IndexOf("重命名导入") >= 0 &&
+      logicCs.IndexOf("UniqueListName(merged, inc.name)") >= 0 &&
+      storeCs.IndexOf("foreach (object o in Json.AsList(v)) d.lists.Add(ListFrom(o));") >= 0,
+      "list import export");
+    Check("编辑清单多选一次加入 + 主窗预设行右侧「+」悬停提示（源码级）",
+      logicCs.IndexOf("lstPresets.SelectionMode = SelectionMode.MultiExtended;") >= 0 &&
+      logicCs.IndexOf("private void AddSelectedPresets()") >= 0 &&
+      logicCs.IndexOf("lstPresets.SelectedIndices.CopyTo(idxs, 0);") >= 0 &&
+      logicCs.IndexOf("private static Rectangle PresetPlusRect(Rectangle row)") >= 0 &&
+      mainCs.IndexOf("presetPlusTip.Show(\"单击「+」加入打印队列") >= 0 &&
+      mainCs.IndexOf("lstPresets.Click += delegate") >= 0,
+      "multi select & plus button");
+    Check("按钮悬停四边恒定 + 背景/文字对比度配色（源码级）",
+      themeCs.IndexOf("FlatStyle.Popup") < 0 &&
+      themeCs.IndexOf("public static readonly Color HoverBg") >= 0 &&
+      themeCs.IndexOf("public static readonly Color HoverText") >= 0 &&
+      themeCs.IndexOf("public static void ToolButton(Button b)") >= 0 &&
+      themeCs.IndexOf("public static void StyleGridButtons(DataGridView g)") >= 0 &&
+      Count(mainCs, "FlatStyle.Popup") == 0 && Count(logicCs, "FlatStyle.Popup") == 0 &&
+      Count(diyCardsCs, "FlatStyle.Popup") == 0,
+      "hover style");
+    Check("内置 OFL 手写字体（PrivateFontCollection 免安装 + 可选安装到系统，源码级）",
+      modelCsFull.IndexOf("public static class PrivateFonts") >= 0 &&
+      modelCsFull.IndexOf("MaShanZheng-Regular.ttf") >= 0 &&
+      modelCsFull.IndexOf("AddFontFile(path)") >= 0 &&
+      engineCs.IndexOf("PrivateFonts.Find(family)") >= 0 &&
+      mainCs.IndexOf("安装手写字体到系统（可选）") >= 0 &&
+      logicCs.IndexOf("private void InstallHandwritingFont()") >= 0 &&
+      System.IO.File.Exists(System.IO.Path.Combine(System.IO.Path.Combine(appDir, "fonts"), "MaShanZheng-Regular.ttf")),
+      "bundled handwriting font");
 
     Console.WriteLine("VERIFY " + (fail == 0 ? "OK" : ("FAILED " + fail)));
     if (fail > 0) Environment.Exit(1);

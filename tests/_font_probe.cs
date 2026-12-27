@@ -32,11 +32,24 @@ internal static class FontProbe
   private static void Main()
   {
     Application.EnableVisualStyles();
+    PrivateFonts.Load();   // 正常入口在 Program.Main；探针直调窗体需显式加载
+    Check("内置手写体免安装加载（PrivateFontCollection）",
+      PrivateFonts.Available && PrivateFonts.Find(PrivateFonts.Family) != null,
+      "available=" + PrivateFonts.Available + " path=" + PrivateFonts.FontPath);
+    using (Font privFont = GdiEngine.MakeFont(PrivateFonts.Label, 3.0, false, 11.8))
+      Check("GdiEngine 用内置手写体渲染（无系统安装也能出字）",
+        privFont.FontFamily.Name == PrivateFonts.Family, "family=" + privFont.FontFamily.Name);
+    AppData backup = AppData.CreateDefault();
+    backup.lists.Add(new LabelList("list_probe", "测试清单", new List<ListItem> { new ListItem("玉米馅", 2, true) }));
+    string backupJson = DataStore.Export(backup);
+    Check("导出备份包含清单列表", backupJson.Contains("\"lists\"") && backupJson.Contains("测试清单"),
+      "len=" + backupJson.Length);
+
     MainForm f = new MainForm();
     f.StartPosition = FormStartPosition.Manual;
     f.Bounds = new Rectangle(0, 0, 1200, 800);
     f.Show();
-    Application.DoEvents();
+    // DoEvents 在本机沙箱环境会阻塞（外部钩子注入消息处理），同步赋值/PerformClick 不依赖消息泵
 
     ComboBox globalFont = (ComboBox)Fld(f, "cmbFont");
     bool hasHand = false;
@@ -59,7 +72,7 @@ internal static class FontProbe
       (string)itemFont.Items[0] == "默认字体", "count=" + itemFont.Items.Count);
 
     itemFont.SelectedItem = FontCatalog.Handwriting;
-    Application.DoEvents();
+    // DoEvents 在本机沙箱环境会阻塞（外部钩子注入消息处理），同步赋值/PerformClick 不依赖消息泵
     Check("选择手写体后写回 DiyRow.font 并同步编辑区预览",
       row.font == FontCatalog.Handwriting && ed.Font.Name == FontCatalog.Handwriting,
       "row.font=" + row.font + " ed.Font=" + ed.Font.Name);
@@ -77,7 +90,7 @@ internal static class FontProbe
       "json=" + js.Contains("\"font\":\"华文行楷\"") + " back=" + (back != null && back.diyItems.Count > 0 ? back.diyItems[0].font : "none"));
 
     itemFont.SelectedIndex = 0;
-    Application.DoEvents();
+    // DoEvents 在本机沙箱环境会阻塞（外部钩子注入消息处理），同步赋值/PerformClick 不依赖消息泵
     Check("选「默认字体」后条目字体清空", row.font == "", "row.font=[" + row.font + "]");
 
     f.Close();

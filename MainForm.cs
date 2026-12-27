@@ -34,6 +34,9 @@ namespace XingYeJiLabel
     private int typeFilter = 0;
     private ComboBox groupFilter;
     private ListBox lstPresets;
+    private int presetPlusHover = -1;     // 预设行右侧「+」按钮悬停行
+    private ToolTip presetPlusTip;        // 悬停文字提示
+    private int lastPlusTick;             // 防双击「+」重复入队
     private FlowLayoutPanel letterBar;
     // 字母条已并入搜索框：单击字母=追加进 search.Text 组合拼音首字母（旧 letterFilter 单字母过滤已废弃）
     private Label lblPresetCount;
@@ -235,6 +238,7 @@ namespace XingYeJiLabel
       mHelp.DropDownItems.Add(new ToolStripSeparator());
       mHelp.DropDownItems.Add("关于 / 打印说明", null, delegate { ShowAbout(); });
       mHelp.DropDownItems.Add("授权注册…", null, delegate { OpenLicenseDialog(); });
+      mHelp.DropDownItems.Add("安装手写字体到系统（可选）", null, delegate { InstallHandwritingFont(); });
 
       menu.Items.Add(mFile);
       menu.Items.Add(mPrint);
@@ -481,6 +485,43 @@ namespace XingYeJiLabel
       // 两行卡片需要 42px：此前 34px 第二行「保质期 · 储存方式 · 默认 N 张」被截
       lstPresets.ItemHeight = 42;
       lstPresets.DrawItem += DrawPresetItem;
+      presetPlusTip = new ToolTip();
+      lstPresets.MouseMove += delegate(object sender, MouseEventArgs e)
+      {
+        int idx = lstPresets.IndexFromPoint(e.Location);
+        bool onPlus = idx >= 0 && idx < visiblePresets.Count &&
+                      PresetPlusRect(lstPresets.GetItemRectangle(idx)).Contains(e.Location);
+        int nowHover = onPlus ? idx : -1;
+        if (nowHover != presetPlusHover)
+        {
+          int prev = presetPlusHover;
+          presetPlusHover = nowHover;
+          if (prev >= 0 && prev < lstPresets.Items.Count) lstPresets.Invalidate(lstPresets.GetItemRectangle(prev));
+          if (nowHover >= 0) lstPresets.Invalidate(lstPresets.GetItemRectangle(nowHover));
+        }
+        lstPresets.Cursor = onPlus ? Cursors.Hand : Cursors.Default;
+        if (onPlus) presetPlusTip.Show("单击「+」加入打印队列（双击整行也可加入）", lstPresets, e.X, e.Y + 16);
+        else presetPlusTip.Hide(lstPresets);
+      };
+      lstPresets.MouseLeave += delegate
+      {
+        int prev = presetPlusHover;
+        presetPlusHover = -1;
+        if (prev >= 0 && prev < lstPresets.Items.Count) lstPresets.Invalidate(lstPresets.GetItemRectangle(prev));
+        lstPresets.Cursor = Cursors.Default;
+        presetPlusTip.Hide(lstPresets);
+      };
+      lstPresets.Click += delegate(object sender, EventArgs e)
+      {
+        Point pt = lstPresets.PointToClient(Cursor.Position);
+        int idx = lstPresets.IndexFromPoint(pt);
+        if (idx < 0 || idx >= visiblePresets.Count) return;
+        if (!PresetPlusRect(lstPresets.GetItemRectangle(idx)).Contains(pt)) return;
+        if (Environment.TickCount - lastPlusTick < 300) return;
+        lastPlusTick = Environment.TickCount;
+        lstPresets.SelectedIndex = idx;
+        AddSelectedPresetToQueue();
+      };
       lstPresets.DoubleClick += delegate { AddSelectedPresetToQueue(); };
       lstPresets.KeyDown += delegate(object sender, KeyEventArgs e)
       {
@@ -692,10 +733,11 @@ namespace XingYeJiLabel
       dgvQueue.CellBorderStyle = DataGridViewCellBorderStyle.Single;
       dgvQueue.GridColor = Color.Gainsboro;
       dgvQueue.Columns.Add(new DataGridViewTextBoxColumn { Name = "Name", HeaderText = "标签", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, ReadOnly = true });
-      dgvQueue.Columns.Add(new DataGridViewButtonColumn { Name = "Minus", HeaderText = "−", Width = 30, FlatStyle = FlatStyle.Popup });
+      dgvQueue.Columns.Add(new DataGridViewButtonColumn { Name = "Minus", HeaderText = "−", Width = 30, FlatStyle = FlatStyle.Flat });
       dgvQueue.Columns.Add(new DataGridViewTextBoxColumn { Name = "Qty", HeaderText = "份数", Width = 58 });
-      dgvQueue.Columns.Add(new DataGridViewButtonColumn { Name = "Plus", HeaderText = "+", Width = 30, FlatStyle = FlatStyle.Popup });
-      dgvQueue.Columns.Add(new DataGridViewButtonColumn { Name = "Del", HeaderText = "×", Width = 34, FlatStyle = FlatStyle.Popup });
+      dgvQueue.Columns.Add(new DataGridViewButtonColumn { Name = "Plus", HeaderText = "+", Width = 30, FlatStyle = FlatStyle.Flat });
+      dgvQueue.Columns.Add(new DataGridViewButtonColumn { Name = "Del", HeaderText = "×", Width = 34, FlatStyle = FlatStyle.Flat });
+      Theme.StyleGridButtons(dgvQueue);
       // 份数文字居中（− / + 按钮列本身居中）
       dgvQueue.Columns["Qty"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
       // 手输份数：只更新合计与预览，不整表重建（整表重建会闪烁、丢焦点）
@@ -1483,8 +1525,8 @@ namespace XingYeJiLabel
       btns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
       btns.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
       Font f = new Font("Microsoft YaHei UI", 8F);
-      Button up = new Button { Text = "↑", Dock = DockStyle.Fill, Margin = new Padding(0, 0, 1, 0), Font = f, FlatStyle = FlatStyle.Popup };
-      Button down = new Button { Text = "↓", Dock = DockStyle.Fill, Margin = new Padding(1, 0, 0, 0), Font = f, FlatStyle = FlatStyle.Popup };
+      Button up = new Button { Text = "↑", Dock = DockStyle.Fill, Margin = new Padding(0, 0, 1, 0), Font = f, FlatStyle = FlatStyle.Flat };
+      Button down = new Button { Text = "↓", Dock = DockStyle.Fill, Margin = new Padding(1, 0, 0, 0), Font = f, FlatStyle = FlatStyle.Flat };
       up.Click += delegate { MoveOrderRow(t, btns, -1, open); };
       down.Click += delegate { MoveOrderRow(t, btns, 1, open); };
       btns.Controls.Add(up, 0, 0);

@@ -26,8 +26,9 @@ namespace XingYeJiLabel
       // 双缓冲：容器重排时先合成到后台位图再一次性上屏，避免逐卡片擦白造成闪烁
       SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
       AutoScroll = true;
-      BackColor = Color.White;
-      BorderStyle = BorderStyle.FixedSingle;
+      BackColor = Theme.Surface;
+      // 无边框：主窗右下角与新增/编辑弹窗共用本控件，统一去掉外框线（用户反馈「diy 界面取消边框」）
+      BorderStyle = BorderStyle.None;
       stack = new CardStack();
       Controls.Add(stack);
       Resize += delegate { LayoutCards(false, false); };
@@ -46,13 +47,13 @@ namespace XingYeJiLabel
     }
 
     // 卡片承载层同样双缓冲：↑↓ 排序/增删时整块一次重绘。
-    // 底色用浅灰：白色卡片浮在浅灰画布上，条目之间一眼可辨（用户反馈卡片易看混、误点别的条目工具）
+    // 无边框白底：条目靠工具栏浅色带与间距区隔，不再画外框/卡片描边（用户反馈「取消边框线」）
     private class CardStack : Panel
     {
       public CardStack()
       {
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
-        BackColor = Color.FromArgb(242, 244, 247);
+        BackColor = Theme.Surface;
       }
     }
 
@@ -304,7 +305,6 @@ namespace XingYeJiLabel
     private static readonly Regex RxToday = new Regex(@"\{today(?:[+-]\d{1,3})?\}");
     private static readonly Color TokenColor = Color.FromArgb(0, 102, 180);
     private static readonly Color TextColor = Color.FromArgb(40, 40, 40);
-    private static readonly Color CardBorder = Color.FromArgb(203, 210, 219);   // 卡片描边（浅灰蓝）
 
     public DiyRow Row { get; private set; }
     private DiyCards owner;
@@ -329,24 +329,17 @@ namespace XingYeJiLabel
     {
       this.owner = owner;
       this.Row = row;
-      BackColor = Color.White;
-      // 卡片描边：每张卡片一条浅色边界线 + 工具栏浅色条，条目之间做出明确视觉区隔——
-      // 此前相邻卡片都是白底无缝拼接，「想点第一张卡的工具、点到第二张卡上」（用户实测视觉疲劳）
+      BackColor = Theme.Surface;
+      // 无卡片描边：靠工具栏浅色带 + 条目间距分区，去掉所有边框线（用户截图反馈）
       SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
-      Paint += delegate(object s, PaintEventArgs e)
-      {
-        using (Pen pen = new Pen(CardBorder))
-          e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
-      };
 
       // ---- 工具栏：徽标 / 字号 / 粗 / 对齐 / 印 / ↑ ↓ × / ＋日期 / ＋行尾 ----
       // AutoSize 必须关：AutoSize 容器的 GetPreferredSize 不按父容器宽度换行（实测返回单行 381px），
       // 会一直保持一行宽、超出卡片宽度的按钮全部被裁掉（用户实测「好多东西不见了」）。
       // 改为宽度由 LayoutCard 指定、行数由 MeasureHeaderHeight 手工测量。
       header = new FlowLayoutPanel { WrapContents = true, AutoSize = false, Margin = new Padding(0), Padding = new Padding(0) };
-      // 工具栏浅色条：与下方白底文本区形成两条清晰的功能带，鼠标落点不易窜到相邻卡片。
-      // 219,231,244：240,244,250 太浅与白底拉不开（用户实测「不醒目」），加深一档
-      header.BackColor = Color.FromArgb(219, 231, 244);
+      // 工具栏浅色带：无边框线，仅靠浅蓝底色区分工具栏与文本区，避免相邻卡片视觉粘连
+      header.BackColor = Color.FromArgb(240, 245, 251);
       Label badge = new Label
       {
         Text = row.kind == "para" ? "段落" : (row.kind == "kv" ? "键值" : "行"),
@@ -366,7 +359,7 @@ namespace XingYeJiLabel
       int fi = string.IsNullOrEmpty(row.font) ? 0 : cmbFont.Items.IndexOf(row.font);
       if (fi < 0) { cmbFont.Items.Add(row.font); fi = cmbFont.Items.Count - 1; }  // 兼容旧数据/手填字体
       cmbFont.SelectedIndex = fi;
-      tip.SetToolTip(cmbFont, "条目字体（默认字体 = 用排版页全局字体；字库含「华文行楷」手写体）");
+      tip.SetToolTip(cmbFont, "条目字体（默认字体 = 用排版页全局字体；「手写体（内置）」随程序附带，Win7 无需安装即可用）");
       cmbFont.SelectedIndexChanged += delegate
       {
         Row.font = cmbFont.SelectedIndex == 0 ? "" : (string)cmbFont.SelectedItem;
@@ -400,14 +393,16 @@ namespace XingYeJiLabel
 
       Font small = new Font("Microsoft YaHei UI", 8.5F);
 
-      Button btnDate = new Button { Text = "＋日期", Width = 48, Height = 23, FlatStyle = FlatStyle.Popup, Margin = new Padding(3, 2, 2, 0), Font = small, Tag = "ui" };
+      Button btnDate = new Button { Text = "＋日期", Width = 48, Height = 23, FlatStyle = FlatStyle.Flat, Margin = new Padding(3, 2, 2, 0), Font = small, Tag = "ui" };
+      Theme.ToolButton(btnDate);
       tip.SetToolTip(btnDate, "在文本光标处插入日期代号（{today}/{today+N}），打印时解析为实际日期");
       btnDate.Click += delegate { ShowTokenMenu(btnDate); };
       header.Controls.Add(btnDate);
 
       if (row.kind != "para")
       {
-        btnTail = new Button { Text = row.rightOn || HasTail(row) ? "移除行尾" : "＋行尾", Width = row.rightOn || HasTail(row) ? 66 : 50, Height = 23, FlatStyle = FlatStyle.Popup, Margin = new Padding(2, 2, 0, 0), Font = small, Tag = "ui" };
+        btnTail = new Button { Text = row.rightOn || HasTail(row) ? "移除行尾" : "＋行尾", Width = row.rightOn || HasTail(row) ? 66 : 50, Height = 23, FlatStyle = FlatStyle.Flat, Margin = new Padding(2, 2, 0, 0), Font = small, Tag = "ui" };
+        Theme.ToolButton(btnTail);
         tip.SetToolTip(btnTail, "行尾文字右对齐贴标签行尾（如储存条件）。默认隐藏，点此显示/移除");
         btnTail.Click += delegate { ToggleTail(); };
         header.Controls.Add(btnTail);
@@ -425,11 +420,11 @@ namespace XingYeJiLabel
       // 行条目压成单行高：RichTextBox 默认高度是 96px，不压缩的话每个行条目白白占三倍高度
       ed = new RichTextBox
       {
-        BorderStyle = BorderStyle.FixedSingle,
+        BorderStyle = BorderStyle.None,
         Font = new Font("Microsoft YaHei UI", 10F),
         Multiline = row.kind == "para",
         WordWrap = row.kind == "para",
-        BackColor = Color.White
+        BackColor = Theme.Stripe   // 无边框下用极浅底色标示可输入区（与白卡片区分）
       };
       if (row.kind != "para") ed.Height = ed.Font.Height + 9;
       HookEditor(ed);
@@ -440,10 +435,10 @@ namespace XingYeJiLabel
         kvPanel = new Panel { BackColor = Color.White };
         edKey = new RichTextBox
         {
-          BorderStyle = BorderStyle.FixedSingle,
+          BorderStyle = BorderStyle.None,
           Font = new Font("Microsoft YaHei UI", 10F),
           Multiline = false, WordWrap = false,
-          BackColor = Color.White,
+          BackColor = Theme.Stripe,
           Left = 0, Top = 1, Width = 100, Height = ed.Height - 2
         };
         kvColon = new Label { Text = "：", AutoSize = true, Left = 104, Top = 2, ForeColor = Color.DimGray };
@@ -462,11 +457,11 @@ namespace XingYeJiLabel
       tailPanel.Controls.Add(tailLbl);
       edTail = new RichTextBox
       {
-        BorderStyle = BorderStyle.FixedSingle,
+        BorderStyle = BorderStyle.None,
         Font = new Font("Microsoft YaHei UI", 10F),
         Multiline = false,
         WordWrap = false,
-        BackColor = Color.White,
+        BackColor = Theme.Stripe,
         Left = 38, Top = 1,
         Height = 21
       };
@@ -507,7 +502,7 @@ namespace XingYeJiLabel
     // 打印时由 Engine.BuildDiy/BuildFree 用同一 Row.font 覆盖 j.fontName。
     private void ApplyEditorFont()
     {
-      string fam = string.IsNullOrEmpty(Row.font) ? "Microsoft YaHei UI" : Row.font;
+      string fam = FontCatalog.FamilyOf(string.IsNullOrEmpty(Row.font) ? "Microsoft YaHei UI" : Row.font);
       ApplyBoxFont(ed, fam);
       if (edKey != null) ApplyBoxFont(edKey, fam);
       ApplyBoxFont(edTail, fam);
@@ -520,7 +515,12 @@ namespace XingYeJiLabel
     private static void ApplyBoxFont(RichTextBox box, string family)
     {
       Font f = null;
-      try { f = new Font(family, 10F); } catch { f = new Font("Microsoft YaHei UI", 10F); }
+      try
+      {
+        System.Drawing.FontFamily pf = PrivateFonts.Find(family);
+        f = pf != null ? new Font(pf, 10F) : new Font(family, 10F);
+      }
+      catch { f = new Font("Microsoft YaHei UI", 10F); }
       Font old = box.Font;
       box.Font = f;
       if (old != null) old.Dispose();
@@ -530,7 +530,8 @@ namespace XingYeJiLabel
 
     private Button IconBtn(string text, Font f, EventHandler onClick)
     {
-      Button b = new Button { Text = text, Size = new Size(19, 23), FlatStyle = FlatStyle.Popup, Margin = new Padding(1, 2, 1, 0), Font = f, Tag = "ui" };
+      Button b = new Button { Text = text, Size = new Size(19, 23), FlatStyle = FlatStyle.Flat, Margin = new Padding(1, 2, 1, 0), Font = f, Tag = "ui" };
+      Theme.ToolButton(b);
       b.Click += onClick;
       return b;
     }
@@ -547,17 +548,19 @@ namespace XingYeJiLabel
     {
       header.Visible = !on;
       ed.ReadOnly = on;
-      ed.BorderStyle = on ? BorderStyle.None : BorderStyle.FixedSingle;
-      ed.BackColor = Color.White;
+      ed.BorderStyle = BorderStyle.None;
+      ed.BackColor = on ? Theme.Surface : Theme.Stripe;
       if (edKey != null)
       {
         edKey.ReadOnly = on;
-        edKey.BorderStyle = on ? BorderStyle.None : BorderStyle.FixedSingle;
+        edKey.BorderStyle = BorderStyle.None;
+        edKey.BackColor = on ? Theme.Surface : Theme.Stripe;
       }
       if (kvColon != null) kvColon.ForeColor = on ? Color.FromArgb(40, 40, 40) : Color.DimGray;
       edTail.ReadOnly = on;
-      edTail.BorderStyle = on ? BorderStyle.None : BorderStyle.FixedSingle;
-      tailPanel.BackColor = on ? Color.White : Color.FromArgb(247, 247, 247);
+      edTail.BorderStyle = BorderStyle.None;
+      edTail.BackColor = on ? Theme.Surface : Theme.Stripe;
+      tailPanel.BackColor = on ? Theme.Surface : Color.FromArgb(247, 247, 247);
     }
 
     // 挂接文本编辑器：实时写回绑定行 + 代号高亮 + 段落自动增高

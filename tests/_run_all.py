@@ -58,6 +58,17 @@ def md5f(p):
 exe_md5 = md5f(exe)
 with zipfile.ZipFile(zipPath, 'w', zipfile.ZIP_DEFLATED) as z:
     z.write(exe, 'XingYeJiLabel.exe')
+    # config 必须随包：useLegacyV2RuntimeActivationPolicy + supportedRuntime。
+    # 缺 config 时无 .NET 3.5 的机器走 CLR4，混合模式程序集加载直接崩
+    # （实测报「混合模式程序集是针对 v2.0.50727 版的运行时生成的」）
+    cfg = os.path.join(ROOT, 'XingYeJiLabel.exe.config')
+    if os.path.exists(cfg):
+        z.write(cfg, 'XingYeJiLabel.exe.config')
+    # 单文件版程序仍只有一个 exe；fonts/ 为可选内置手写字体，不解压也能运行
+    fontDir = os.path.join(ROOT, 'fonts')
+    if os.path.isdir(fontDir):
+        for fn in sorted(os.listdir(fontDir)):
+            z.write(os.path.join(fontDir, fn), 'fonts/' + fn)
 with zipfile.ZipFile(zipPath) as z:
     inner_md5 = hashlib.md5(z.read('XingYeJiLabel.exe')).hexdigest()
     bad = z.testzip()   # None = 无损坏项

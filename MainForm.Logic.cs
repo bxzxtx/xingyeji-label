@@ -892,6 +892,15 @@ namespace XingYeJiLabel
     }
 
     // 预设库两行卡片：第一行 类型+分组+品名，第二行 常规信息（保质期 · 储存方式 · 默认张数）
+    // 预设行右侧「+」按钮区域：行高按比例缩放，兼容 125%/150% DPI
+    private static Rectangle PresetPlusRect(Rectangle row)
+    {
+      float s = row.Height / 42f;
+      int w = Math.Max(22, (int)(26 * s));
+      int h = Math.Max(20, (int)(22 * s));
+      return new Rectangle(row.Right - w - Math.Max(4, (int)(6 * s)), row.Top + (row.Height - h) / 2, w, h);
+    }
+
     private void DrawPresetItem(object sender, DrawItemEventArgs e)
     {
       if (e.Index < 0 || e.Index >= visiblePresets.Count) return;
@@ -913,6 +922,9 @@ namespace XingYeJiLabel
       TextFormatFlags flags = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
                               TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
       int pad = Math.Max(4, (int)(7 * s));
+      Rectangle plusR = PresetPlusRect(e.Bounds);
+      int rightReserve = e.Bounds.Right - plusR.Left + Math.Max(2, (int)(3 * s));
+      int textW = Math.Max(40, e.Bounds.Width - pad - rightReserve);
       int headY = e.Bounds.Y + Math.Max(1, (int)(2 * s));
       int headH = e.Bounds.Height / 2 - Math.Max(1, (int)(2 * s));
       int infoY = e.Bounds.Y + e.Bounds.Height / 2;
@@ -920,19 +932,27 @@ namespace XingYeJiLabel
       using (Font fTag = new Font("Microsoft YaHei UI", 8f, FontStyle.Bold))
       using (Font fHead = new Font("Microsoft YaHei", 9f, FontStyle.Bold))
       using (Font fInfo = new Font("Microsoft YaHei", 8.5f))
+      using (Font fPlus = new Font("Microsoft YaHei UI", 12f, FontStyle.Bold))
       {
         // 按实际字体测量标签宽度：写死 32*s 在 125% DPI 下装不下「生产 / 开封 / DIY」，
         // 实测只剩首字+省略号（Win7 截图反馈）。下面按真实渲染宽度 + 余量分配，随 DPI 自适应。
         int tagW = TextRenderer.MeasureText(tag, fTag, new Size(int.MaxValue, headH), flags).Width
                    + Math.Max(6, (int)(10 * s));
-        if (tagW > e.Bounds.Width / 2) tagW = e.Bounds.Width / 2;   // 极窄栏兜底，保证品名还有空间
+        if (tagW > textW / 2) tagW = textW / 2;   // 极窄栏兜底，保证品名还有空间
         TextRenderer.DrawText(e.Graphics, tag, fTag,
           new Rectangle(e.Bounds.X + pad, headY, tagW, headH), typeColor, flags);
         TextRenderer.DrawText(e.Graphics, head, fHead,
           new Rectangle(e.Bounds.X + pad + tagW + Math.Max(2, (int)(4 * s)), headY,
-                        Math.Max(10, e.Bounds.Width - pad * 2 - tagW), headH), sel ? Theme.Accent : Theme.Text, flags);
+                        Math.Max(10, textW - tagW - Math.Max(2, (int)(4 * s))), headH), sel ? Theme.Accent : Theme.Text, flags);
         TextRenderer.DrawText(e.Graphics, info, fInfo,
-          new Rectangle(e.Bounds.X + pad, infoY, e.Bounds.Width - pad * 2, infoH), Theme.Muted, flags);
+          new Rectangle(e.Bounds.X + pad, infoY, textW, infoH), Theme.Muted, flags);
+        // 行尾「+」：单击直接加入打印队列，悬停加深底色（对比度足够），附文字提示
+        bool hot = presetPlusHover == e.Index;
+        using (SolidBrush pb = new SolidBrush(hot ? Theme.Accent : Theme.AccentSoft))
+          e.Graphics.FillRectangle(pb, plusR);
+        TextRenderer.DrawText(e.Graphics, "+", fPlus, plusR,
+          hot ? Color.White : Theme.Accent,
+          TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
       }
       if (sel) e.DrawFocusRectangle();
     }
@@ -2094,7 +2114,12 @@ namespace XingYeJiLabel
       sfd.Filter = "JSON 备份|*.json";
       sfd.FileName = "XingYeJiLabel-backup-" + DateTime.Now.ToString("yyyyMMdd") + ".json";
       if (sfd.ShowDialog(this) != DialogResult.OK) return;
-      try { File.WriteAllText(sfd.FileName, DataStore.Export(d)); Status("备份已导出：" + sfd.FileName); }
+      try
+      {
+        // DataStore.Export 序列化整个 AppData（含 lists / activeListId / presets / queue 等）
+        File.WriteAllText(sfd.FileName, DataStore.Export(d));
+        Status("备份已导出（含 " + d.lists.Count + " 个清单）：" + sfd.FileName);
+      }
       catch (Exception ex) { MessageBox.Show("导出失败：" + ex.Message, "错误"); }
     }
 
@@ -2106,14 +2131,88 @@ namespace XingYeJiLabel
       try
       {
         AppData loaded = FromBackup(ofd.FileName);
-        if (MessageBox.Show("从备份恢复会覆盖当前预设、清单、排版和队列，确定吗？", "确认",
+        if (MessageBox.Show("从备份恢复会覆盖当前预设、排版和队列；\n清单将按名称合并导入（同名时询问覆盖 / 重命名 / 跳过）。确定吗？", "确认",
           MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+        List<LabelList> merged = new List<LabelList>();
+        foreach (LabelList l in d.lists) merged.Add(l.Clone());
+        foreach (LabelList inc in loaded.lists)
+        {
+          LabelList exists = null;
+          foreach (LabelList m in merged) if (m.name == inc.name) { exists = m; break; }
+          if (exists == null) { merged.Add(inc.Clone()); continue; }
+          DialogResult choice = AskListConflict(this, inc.name, exists.items.Count, inc.items.Count);
+          if (choice == DialogResult.Yes)   // 覆盖原清单（保留原 id，激活态不丢）
+          {
+            LabelList rep = inc.Clone();
+            rep.id = exists.id;
+            merged[merged.IndexOf(exists)] = rep;
+          }
+          else if (choice == DialogResult.No)   // 重命名导入为新清单
+          {
+            LabelList ren = inc.Clone();
+            ren.id = "list_" + Guid.NewGuid().ToString("N").Substring(0, 10);
+            ren.name = UniqueListName(merged, inc.name);
+            merged.Add(ren);
+          }
+          // Cancel = 跳过该同名清单
+        }
         d = loaded;
+        d.lists = merged;
+        bool activeOk = false;
+        foreach (LabelList l in d.lists) if (l.id == d.activeListId) { activeOk = true; break; }
+        if (!activeOk) d.activeListId = d.lists.Count > 0 ? d.lists[0].id : "";
         lastPresetId = "";
         BindAll(); RefreshPreview(); Save();
-        Status("已从备份恢复：" + ofd.FileName);
+        Status("已从备份恢复（含 " + d.lists.Count + " 个清单）：" + ofd.FileName);
       }
       catch (Exception ex) { MessageBox.Show("恢复失败：" + ex.Message, "错误"); }
+    }
+
+    // 同名清单冲突询问：是=覆盖 / 否=重命名导入 / 取消=跳过
+    private static DialogResult AskListConflict(IWin32Window owner, string listName, int oldCount, int newCount)
+    {
+      Form f = new Form();
+      f.Text = "清单同名冲突";
+      f.FormBorderStyle = FormBorderStyle.FixedDialog;
+      f.StartPosition = FormStartPosition.CenterParent;
+      f.MaximizeBox = false; f.MinimizeBox = false;
+      f.ClientSize = new Size(430, 160);
+      f.Font = new Font("Microsoft YaHei", 9F);
+      Label msg = new Label
+      {
+        Dock = DockStyle.Top, Height = 72, Padding = new Padding(14, 14, 14, 0),
+        Text = "备份中的清单「" + listName + "」与当前清单同名：\n" +
+               "当前 " + oldCount + " 项，备份 " + newCount + " 项。请选择导入方式："
+      };
+      FlowLayoutPanel bar = new FlowLayoutPanel
+      {
+        Dock = DockStyle.Bottom, Height = 48, FlowDirection = FlowDirection.RightToLeft,
+        Padding = new Padding(10, 8, 10, 8)
+      };
+      Button skip = new Button { Text = "跳过", DialogResult = DialogResult.Cancel, Width = 76, Height = 30 };
+      Button rename = new Button { Text = "重命名导入", DialogResult = DialogResult.No, Width = 96, Height = 30, Margin = new Padding(8, 0, 0, 0) };
+      Button overwrite = new Button { Text = "覆盖原清单", DialogResult = DialogResult.Yes, Width = 96, Height = 30, Margin = new Padding(8, 0, 0, 0) };
+      bar.Controls.Add(skip);
+      bar.Controls.Add(rename);
+      bar.Controls.Add(overwrite);
+      f.Controls.Add(msg);
+      f.Controls.Add(bar);
+      f.CancelButton = skip;
+      using (f) { return f.ShowDialog(owner); }
+    }
+
+    private static string UniqueListName(List<LabelList> lists, string baseName)
+    {
+      string candidate = baseName + "（导入）";
+      int n = 2;
+      while (true)
+      {
+        bool exists = false;
+        foreach (LabelList l in lists) if (l.name == candidate) { exists = true; break; }
+        if (!exists) return candidate;
+        candidate = baseName + "（导入" + n + ")";
+        n++;
+      }
     }
 
     private static AppData FromBackup(string file)
@@ -2129,6 +2228,37 @@ namespace XingYeJiLabel
         System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
       ni.Invoke(null, new object[] { d });
       return d;
+    }
+
+    // 把随包内置手写字体安装到当前用户字体目录（Win7 支持、无需管理员）；
+    // 不装也能用——程序启动已用 PrivateFontCollection 直接加载 exe 旁 fonts/ 下的字体
+    private void InstallHandwritingFont()
+    {
+      string src = PrivateFonts.FontPath;
+      if (!System.IO.File.Exists(src))
+      {
+        MessageBox.Show(this, "未找到内置手写字体文件：\n" + src + "\n\n请确认下载了完整发行包且保留了 fonts 文件夹。", "提示");
+        return;
+      }
+      try
+      {
+        string userFonts = System.IO.Path.Combine(
+          Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+          @"Microsoft\Windows\Fonts");
+        if (!System.IO.Directory.Exists(userFonts)) System.IO.Directory.CreateDirectory(userFonts);
+        string dst = System.IO.Path.Combine(userFonts, PrivateFonts.FileName);
+        System.IO.File.Copy(src, dst, true);
+        using (Microsoft.Win32.RegistryKey rk = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+          "Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", true))
+        {
+          if (rk == null) throw new Exception("无法打开用户字体注册表");
+          rk.SetValue("Ma Shan Zheng (TrueType)", dst);
+        }
+        FontCatalog.Reset();
+        MessageBox.Show(this, "手写字体「马善政毛笔楷书（Ma Shan Zheng）」已安装到当前用户，无需管理员权限。\n" +
+          "重启程序后，在字体列表选「手写体（内置）」或「Ma Shan Zheng」即可；其他软件也能使用。", "安装完成");
+      }
+      catch (Exception ex) { MessageBox.Show(this, "安装字体失败：" + ex.Message, "错误"); }
     }
 
     private void OpenDataFolder()
@@ -2194,6 +2324,8 @@ namespace XingYeJiLabel
     private FlowLayoutPanel formBar;
     // ApplyTypeRows 预存的类型目标宽度：FitDialogHeight 把宽+高合成一次 ClientSize 落地（防抖）
     private int fitW = -1;
+    // DIY 条目编辑区基准高度：FitDialogHeight 把窗口余量全部加到这一行，消除底部空白
+    private const int DiyCardRowBase = 174;
     public Preset Value { get { return result; } }
     private Preset result;
     private Preset source;                // 编辑时的原预设（回写 id 用）
@@ -2386,7 +2518,9 @@ namespace XingYeJiLabel
       for (int i = 0; i < r; i++) t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
       // DIY 真自由条目编辑器：字段名/值/行尾文字都可改，可增删与排序；样式全局设置
-      TableLayoutPanel diyEditor = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0), ColumnCount = 1 };
+      // Dock=Top（不是 Fill）：Fill + AutoSize 在 AutoSize 的父 TLP 行里会产生额外 ~56px 的测量余量，
+      // 导致「全局字号」下方留一大段空白；Top + AutoSize 让行高严格等于 5 行子控件之和
+      TableLayoutPanel diyEditor = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0), ColumnCount = 1 };
       diyEditor.SuspendLayout();   // 嵌套表构造期同样挂起，理由同主表
       Label diyTip = new Label { Dock = DockStyle.Top, Height = 36, ForeColor = Color.DimGray, AutoEllipsis = true,
         Text = "行 = 一段文字＋可选行尾；段落 = 整段文字，超宽自动换行\n点「＋日期」在文本光标处插入 {today} 代号（打印时解析为实际日期）；行尾默认隐藏，点「＋行尾」出现" };
@@ -2418,7 +2552,7 @@ namespace XingYeJiLabel
       // 行尾组预填「行尾」条目（行尾区启用并填好值）
       Action<FlowLayoutPanel, string, string, string> mkChip = delegate(FlowLayoutPanel fl, string label, string text, string right)
       {
-        Button b = new Button { Text = "＋" + label, AutoSize = true, FlatStyle = FlatStyle.Popup, Margin = new Padding(1), UseVisualStyleBackColor = true };
+        Button b = new Button { Text = "＋" + label, AutoSize = true, FlatStyle = FlatStyle.Flat, Margin = new Padding(1), UseVisualStyleBackColor = true };
         b.Click += delegate { diyCards.AddPrefill(text, right); };
         fl.Controls.Add(b);
       };
@@ -2469,7 +2603,9 @@ namespace XingYeJiLabel
       btnAddItem.Click += delegate { diyAddMenu.Show(btnAddItem, new Point(0, btnAddItem.Height + 2)); };
       // 全局排版行：WrapContents=true 允许窄窗自动折行，不再把右侧字号框裁掉；
       // 字号说明文字放在输入框之后（此前说明在前、框在后，用户反馈「表单显示不全、说明应该在表单之后」）
-      FlowLayoutPanel diyOpts = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Margin = new Padding(0), Padding = new Padding(2, 4, 2, 2) };
+      // 固定高 34：WrapContents=true + AutoSize 在 TLP AutoSize 行里会按 206px 窄宽测量
+      // 折成 3 行（103px），实际 600px 宽只占 55px → 底部凭空多出 48px 空白（探针实测）
+      FlowLayoutPanel diyOpts = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = false, Height = 34, WrapContents = true, Margin = new Padding(0), Padding = new Padding(2, 4, 2, 2) };
       cmbDiyOrient = new WheelCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 68, Margin = new Padding(2, 0, 6, 0) };
       cmbDiyOrient.Items.AddRange(new object[] { "横版", "竖版" });
       cmbDiyOrient.SelectedIndex = 0;
@@ -2495,9 +2631,9 @@ namespace XingYeJiLabel
       diyEditor.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
       diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
       diyEditor.RowStyles.Add(new RowStyle(SizeType.Absolute, chips.Height + 4));   // chips 行：绝对（高度已在上面测量固定）
-      diyEditor.RowStyles.Add(new RowStyle(SizeType.Absolute, 174));   // 卡片编辑器行：绝对高度（多卡片时内部滚动），TLP 不测它
+      diyEditor.RowStyles.Add(new RowStyle(SizeType.Absolute, DiyCardRowBase));   // 卡片编辑器行：基准高度，FitDialogHeight 按窗口余量扩展
       diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-      diyEditor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+      diyEditor.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));   // diyOpts 固定高，杜绝窄宽测量造成的底部空白
       diyEditorCtl = diyEditor;
 
       // 回填（编辑已有 DIY 预设）：克隆一份绑定给卡片编辑器（取消不污染原预设）
@@ -2741,14 +2877,29 @@ namespace XingYeJiLabel
     private void FitDialogHeight()
     {
       if (formTable == null || formBar == null || !IsHandleCreated) return;
-      // 先让主表把 Visible 变化（行塌缩/展开）反映到实际高度，再读 t.Height
-      formTable.PerformLayout(this, "Visible");
       TableLayoutPanel t = formTable;
       FlowLayoutPanel bar = formBar;
-      int preferred = t.Height + bar.PreferredSize.Height + 14;
+      TableLayoutPanel diyGrid = diyEditorCtl as TableLayoutPanel;
+      bool diy = diyGrid != null && diyGrid.Visible && diyGrid.RowStyles.Count > 2;
+      // 先复位 DIY 卡片行到基准高度再测内容高，避免每次 Fit 反复累加余量
+      if (diy) diyGrid.RowStyles[2].Height = DiyCardRowBase;
+      // 先让主表把 Visible 变化（行塌缩/展开）反映到实际高度，再读 t.Height
+      formTable.PerformLayout(this, "Visible");
+      int contentH = t.Height + bar.PreferredSize.Height + 14;
       int maxH = (Screen.FromControl(this).WorkingArea.Height * 90) / 100;
-      if (preferred < 360) preferred = 360;
-      if (preferred > maxH) preferred = maxH;
+      int preferred = Math.Max(360, Math.Min(contentH, maxH));
+      // DIY 弹窗：把窗口可用余量（最多 160px，且不超屏幕 90%）让给条目编辑区，
+      // 此前「全局字号」下方留一大段空白，现在直接变成卡片编辑高度；扩展后 t.Height 同步增加，
+      // ClientSize 恰好被内容填满，不再出现底部空白。
+      if (diy)
+      {
+        int extra = (preferred - contentH) + Math.Min(160, Math.Max(0, maxH - preferred));
+        if (extra > 0)
+        {
+          diyGrid.RowStyles[2].Height = DiyCardRowBase + extra;
+          preferred += extra;
+        }
+      }
       // 宽+高合成一次 ClientSize：ApplyTypeRows 只把目标宽度存进 fitW，这里统一落地，
       // 避免「先改宽（一次重排+重绘）→ 再改高（又一次）」的两段式可见跳动
       int w = fitW > 0 ? fitW : ClientSize.Width;
@@ -2840,8 +2991,8 @@ namespace XingYeJiLabel
         Tag = new RowKeys { prod = prodKeys, open = openKeys }
       };
       Font f = new Font("Microsoft YaHei UI", 8F);
-      Button up = new Button { Text = "↑", AutoSize = false, Size = new Size(20, 24), Margin = new Padding(0), Font = f, FlatStyle = FlatStyle.Popup };
-      Button down = new Button { Text = "↓", AutoSize = false, Size = new Size(20, 24), Margin = new Padding(1, 0, 0, 0), Font = f, FlatStyle = FlatStyle.Popup };
+      Button up = new Button { Text = "↑", AutoSize = false, Size = new Size(20, 24), Margin = new Padding(0), Font = f, FlatStyle = FlatStyle.Flat };
+      Button down = new Button { Text = "↓", AutoSize = false, Size = new Size(20, 24), Margin = new Padding(1, 0, 0, 0), Font = f, FlatStyle = FlatStyle.Flat };
       up.Click += delegate { MoveDialogFieldRow(bar, -1); };
       down.Click += delegate { MoveDialogFieldRow(bar, 1); };
       bar.Controls.Add(up);
@@ -3576,11 +3727,12 @@ namespace XingYeJiLabel
       grid.BorderStyle = BorderStyle.FixedSingle;
       grid.SelectionMode = DataGridViewSelectionMode.CellSelect;
       grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Name", HeaderText = "品名", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, ReadOnly = true });
-      grid.Columns.Add(new DataGridViewButtonColumn { Name = "Minus", HeaderText = "−", Width = 30, FlatStyle = FlatStyle.Popup });
+      grid.Columns.Add(new DataGridViewButtonColumn { Name = "Minus", HeaderText = "−", Width = 30, FlatStyle = FlatStyle.Flat });
       grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Qty", HeaderText = "份数", Width = 52, ReadOnly = true });
       grid.Columns["Qty"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
-      grid.Columns.Add(new DataGridViewButtonColumn { Name = "Plus", HeaderText = "+", Width = 30, FlatStyle = FlatStyle.Popup });
-      grid.Columns.Add(new DataGridViewButtonColumn { Name = "Del", HeaderText = "×", Width = 32, FlatStyle = FlatStyle.Popup });
+      grid.Columns.Add(new DataGridViewButtonColumn { Name = "Plus", HeaderText = "+", Width = 30, FlatStyle = FlatStyle.Flat });
+      grid.Columns.Add(new DataGridViewButtonColumn { Name = "Del", HeaderText = "×", Width = 32, FlatStyle = FlatStyle.Flat });
+      Theme.StyleGridButtons(grid);
       grid.CellClick += delegate(object sender, DataGridViewCellEventArgs e)
       {
         if (e.RowIndex < 0 || e.RowIndex >= items.Count) return;
@@ -3603,7 +3755,7 @@ namespace XingYeJiLabel
       // ---- 右栏：预设库 ----
       Label capR = new Label
       {
-        Text = "预设库（双击或点「添加」加入左侧；搜索框可按名称/拼音筛选）",
+        Text = "预设库（双击或 Ctrl/Shift 多选后点「添加」加入左侧；搜索可按名称/拼音筛选）",
         Dock = DockStyle.Top, Height = 24, Padding = new Padding(4, 6, 0, 0), ForeColor = Color.DimGray
       };
       lstPresets = new ListBox();
@@ -3613,6 +3765,7 @@ namespace XingYeJiLabel
       lstPresets.Font = new Font("Microsoft YaHei", 9f);
       lstPresets.DrawMode = DrawMode.OwnerDrawFixed;
       lstPresets.ItemHeight = 24;
+      lstPresets.SelectionMode = SelectionMode.MultiExtended;   // 支持 Ctrl/Shift 多选后一次加入清单
       lstPresets.DrawItem += delegate(object s, DrawItemEventArgs e)
       {
         if (e.Index < 0 || e.Index >= lstPresets.Items.Count) return;
@@ -3647,10 +3800,11 @@ namespace XingYeJiLabel
         }
         if (sel) e.DrawFocusRectangle();
       };
-      lstPresets.DoubleClick += delegate { AddSelectedPreset(); };
-      // 单击「添加」按钮与双击等价：不用每次都双击，且都保持预设库原位置
-      Button btnAddPreset = new Button { Text = "＋ 添加到清单", Dock = DockStyle.Bottom, Height = 34 };
-      btnAddPreset.Click += delegate { AddSelectedPreset(); };
+      lstPresets.DoubleClick += delegate { AddSelectedPresets(); };
+      // 单击「添加」按钮与双击等价：支持 Ctrl/Shift 多选一次加入，且保持预设库原位置
+      Button btnAddPreset = new Button { Text = "＋ 添加到清单（可多选）", Dock = DockStyle.Bottom, Height = 34 };
+      new ToolTip().SetToolTip(btnAddPreset, "按住 Ctrl / Shift 在预设库中多选，单击一次全部加入；也可双击预设行");
+      btnAddPreset.Click += delegate { AddSelectedPresets(); };
       // 表头：与行内类型列同宽（按行高比例），DPI 缩放下分隔线始终对齐
       Panel presetHead = new Panel { Dock = DockStyle.Top, Height = 24, BackColor = Theme.Header };
       Label hName = new Label
@@ -3750,17 +3904,24 @@ namespace XingYeJiLabel
         grid.Rows.Add(new object[] { it.name, "−", it.qty, "+", "×" });
     }
 
-    // 双击或点「添加」把当前选中预设加入左侧清单；两种入口共用，且不改变预设库选中项与滚动位置
-    private void AddSelectedPreset()
+    // 双击或点「添加」把所有选中预设一次加入左侧清单（支持 Ctrl/Shift 多选）；
+    // 不改预设库选中项与滚动位置，自动跳过已在清单中的重名项
+    private void AddSelectedPresets()
     {
-      int i = lstPresets.SelectedIndex;
-      if (i < 0 || i >= visiblePresets.Count) return;
-      string pname = visiblePresets[i].name;
-      foreach (ListItem it in items)
-        if (it.name == pname) return;   // 已在清单中：忽略，防重复
-      items.Add(new ListItem(pname, 1, true));
+      int[] idxs = new int[lstPresets.SelectedIndices.Count];
+      lstPresets.SelectedIndices.CopyTo(idxs, 0);
+      List<string> add = new List<string>();
+      foreach (int i in idxs)
+      {
+        if (i < 0 || i >= visiblePresets.Count) continue;
+        string pname = visiblePresets[i].name;
+        if (InList(pname) || add.Contains(pname)) continue;
+        add.Add(pname);
+      }
+      if (add.Count == 0) return;
+      foreach (string pname in add) items.Add(new ListItem(pname, 1, true));
       RefreshLeft(); RefreshRight();
-      // 自动选中刚加的行，方便接着点份数（右侧预设库的选中位置由 RefreshRight 保持）
+      // 自动选中最后加入的行，方便接着点份数（右侧预设库的选中位置由 RefreshRight 保持）
       if (grid.Rows.Count > 0) grid.CurrentCell = grid.Rows[grid.Rows.Count - 1].Cells["Name"];
     }
 

@@ -55,15 +55,16 @@ try:
         print('case1 变红 OK (dialog diy kind+commit)')
     restore()
 
-    # 2) 右侧面板：类型下拉改回 Flat → popup 断言应变红
+    # 2) 打印列表按钮列退回 Popup → 悬停边框断言应变红
     s = open(main, encoding='utf-8').read()
-    s = s.replace('FlatStyle = FlatStyle.Popup });', 'FlatStyle = FlatStyle.Flat });')
+    s = s.replace('DataGridViewButtonColumn { Name = "Minus", HeaderText = "−", Width = 30, FlatStyle = FlatStyle.Flat }',
+                  'DataGridViewButtonColumn { Name = "Minus", HeaderText = "−", Width = 30, FlatStyle = FlatStyle.Popup }   // negative2')
     open(main, 'w', encoding='utf-8').write(s)
     out = run_verify()
     if 'VERIFY OK' in out:
         fails.append('case2: 期望变红但 VERIFY OK')
     else:
-        print('case2 变红 OK (diy combo popup)')
+        print('case2 变红 OK (grid button not popup)')
     restore()
 
     # 3) 入队守卫改回无条件拦 DIY → diy queue 断言应变红
@@ -1450,6 +1451,66 @@ try:
         print('case109 变红 OK (license init order)')
     restore()
 
+    # ---- case110：DIY 卡片恢复描边边框 → 去边框断言应变红 ----
+    d = open(diy, encoding='utf-8').read()
+    d = d.replace('      // 无卡片描边：靠工具栏浅色带 + 条目间距分区，去掉所有边框线（用户截图反馈）',
+                  '      Paint += delegate(object s, PaintEventArgs e) { using (Pen pen = new Pen(Color.Gray)) e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1); }; // negative110')
+    open(diy, 'w', encoding='utf-8').write(d)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case110: 期望变红但 VERIFY OK')
+    else:
+        print('case110 变红 OK (diy borderless)')
+    restore()
+
+    # ---- case111：备份恢复不再逐名询问清单冲突 → 清单导入断言应变红 ----
+    l = open(logic, encoding='utf-8').read().replace(
+        'AskListConflict(this, inc.name, exists.items.Count, inc.items.Count)',
+        '(DialogResult)0   // negative111')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case111: 期望变红但 VERIFY OK')
+    else:
+        print('case111 变红 OK (list conflict prompt)')
+    restore()
+
+    # ---- case112：编辑清单取消多选 → 多选断言应变红 ----
+    l = open(logic, encoding='utf-8').read().replace(
+        'lstPresets.SelectionMode = SelectionMode.MultiExtended;',
+        'lstPresets.SelectionMode = SelectionMode.One;   // negative112')
+    open(logic, 'w', encoding='utf-8').write(l)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case112: 期望变红但 VERIFY OK')
+    else:
+        print('case112 变红 OK (multi select)')
+    restore()
+
+    # ---- case113：工具按钮退 Popup → 悬停配色断言应变红 ----
+    t = open(theme, encoding='utf-8').read().replace(
+        'public static void ToolButton(Button b)\n  {\n    if (b == null) return;\n    b.FlatStyle = FlatStyle.Flat;',
+        'public static void ToolButton(Button b)\n  {\n    if (b == null) return;\n    b.FlatStyle = FlatStyle.Popup;   // negative113')
+    open(theme, 'w', encoding='utf-8').write(t)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case113: 期望变红但 VERIFY OK')
+    else:
+        print('case113 变红 OK (hover style)')
+    restore()
+
+    # ---- case114：引擎不再用 PrivateFontCollection → 内置字体断言应变红 ----
+    e = open(eng, encoding='utf-8').read().replace(
+        'System.Drawing.FontFamily pf = PrivateFonts.Find(family);',
+        'System.Drawing.FontFamily pf = null;   // negative114')
+    open(eng, 'w', encoding='utf-8').write(e)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case114: 期望变红但 VERIFY OK')
+    else:
+        print('case114 变红 OK (private font)')
+    restore()
+
     shutil.copy(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29', os.path.join(root, 'WheelNumeric.cs'))
     os.remove(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29')
 finally:
@@ -1474,4 +1535,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：109 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：114 个 case 全部证明会变红，还原后复绿')

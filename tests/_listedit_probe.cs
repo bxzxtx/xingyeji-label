@@ -73,7 +73,7 @@ internal static class ListEditProbe
     int sel0 = lb.SelectedIndex, top0 = lb.TopIndex;
     string pname = Convert.ToString(lb.Items[sel0]).Replace("（已在清单中）", "");
 
-    MethodInfo add = typeof(ListEditForm).GetMethod("AddSelectedPreset", F);
+    MethodInfo add = typeof(ListEditForm).GetMethod("AddSelectedPresets", F);
     add.Invoke(f, null);
     Application.DoEvents();
     Check("双击等价入口添加后预设库保持原选中/滚动位置",
@@ -105,6 +105,28 @@ internal static class ListEditProbe
     addBtn.PerformClick();
     Application.DoEvents();
     Check("重复添加同一预设被忽略", grid.Rows.Count == 2, "rows=" + grid.Rows.Count);
+
+    // 多选一次加入：选 3 个不同名预设，单击「添加」应一次新增 3 行
+    Check("预设库支持 MultiExtended 多选", lb.SelectionMode == SelectionMode.MultiExtended,
+      "mode=" + lb.SelectionMode);
+    lb.ClearSelected();
+    List<string> picked = new List<string>();
+    List<int> pickedIdx = new List<int>();
+    for (int k = 0; k < lb.Items.Count && pickedIdx.Count < 3; k++)
+    {
+      string nm = Convert.ToString(lb.Items[k]);
+      if (nm.IndexOf("（已在清单中）") >= 0) continue;
+      if (picked.Contains(nm)) continue;
+      picked.Add(nm); pickedIdx.Add(k);
+      lb.SetSelected(k, true);
+    }
+    Application.DoEvents();
+    int rowsBefore = grid.Rows.Count;
+    addBtn.PerformClick();
+    Application.DoEvents();
+    Check("Ctrl/Shift 多选后一次全部加入清单",
+      pickedIdx.Count == 3 && grid.Rows.Count == rowsBefore + pickedIdx.Count,
+      "picked=" + pickedIdx.Count + " rows=" + rowsBefore + "->" + grid.Rows.Count);
 
     // Dock=Fill 按钮字号自适应（放进 48px 窄容器模拟 Win7 窄按钮）
     Form tf = new Form();

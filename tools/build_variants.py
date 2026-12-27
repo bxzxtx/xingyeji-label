@@ -66,6 +66,13 @@ def main():
 
     shutil.copy(os.path.join(ROOT, 'XingYeJiLabel.exe.config'), out)
     shutil.copy(os.path.join(ROOT, 'app.ico'), out)
+    # 内置手写字体（SIL OFL 1.1）：随包分发，Win7 无需安装即可选「手写体（内置）」
+    font_src = os.path.join(ROOT, 'fonts')
+    font_dst = os.path.join(out, 'fonts')
+    if os.path.exists(font_dst):
+        shutil.rmtree(font_dst)
+    if os.path.exists(font_src):
+        shutil.copytree(font_src, font_dst)
     readme = (
         '星野集标签打印 ' + ver + '（非单文件绿色版）\n'
         '=========================================\n\n'
@@ -73,9 +80,12 @@ def main():
         '  XingYeJiLabel.exe          主程序\n'
         '  XingYeJiLabel.Shared.dll   公共类库（必须与 exe 同目录）\n'
         '  XingYeJiLabel.exe.config   .NET 运行时配置\n'
-        '  app.ico                    程序图标\n\n'
+        '  app.ico                    程序图标\n'
+        '  fonts\\                     内置手写字体（马善政毛笔楷书，SIL OFL 1.1 开源授权）\n\n'
         '使用方式：解压整个文件夹到任意位置，双击 XingYeJiLabel.exe 即可运行；\n'
-        '请勿单独移动 exe，需与 XingYeJiLabel.Shared.dll 保持在同一目录。\n'
+        '请勿单独移动 exe，需与 XingYeJiLabel.Shared.dll、fonts 文件夹保持在同一目录。\n'
+        '字体无需安装：在字体列表选「手写体（内置）」即可；如需给其他软件用，\n'
+        '点菜单「帮助 → 安装手写字体到系统（可选）」，Win7 无需管理员权限。\n'
         '数据文件 XingYeJiLabel-data.json 会在首次运行时生成于同目录。\n\n'
         '如需选择安装位置、创建开始菜单/桌面快捷方式，请改用安装版 Setup.exe。\n'
         '授权说明：30 天全功能试用，注册码免费，QQ 群 1139124077，官网 https://www.xingyeji.com/label/\n'
@@ -87,7 +97,12 @@ def main():
     zip_path = os.path.join(ROOT, 'XingYeJiLabel-multi-win.zip')
     with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as z:
         for name in sorted(os.listdir(out)):
-            z.write(os.path.join(out, name), name)
+            p = os.path.join(out, name)
+            if os.path.isdir(p):
+                for sub in sorted(os.listdir(p)):
+                    z.write(os.path.join(p, sub), name + '/' + sub)
+            else:
+                z.write(p, name)
 
     print('=== 4/4 编译 NSIS 安装包 ===')
     if not os.path.exists(MAKENSIS):

@@ -39,6 +39,7 @@ namespace XingYeJiLabel
       try { SetProcessDPIAware(); } catch { }
       Application.EnableVisualStyles();
       Application.SetCompatibleTextRenderingDefault(false);
+      XingYeJiLabel.PrivateFonts.Load();   // 加载随包内置手写字体（fonts/MaShanZheng-Regular.ttf）
       Application.ThreadException += delegate(object sender, System.Threading.ThreadExceptionEventArgs e)
       {
         Report(e.Exception);

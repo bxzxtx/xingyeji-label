@@ -474,10 +474,51 @@ namespace XingYeJiLabel
     }
   }
 
+  // 内置手写字体（SIL OFL 1.1 开源可合法分发）：马善政毛笔楷书，随发行包放在 fonts/ 目录。
+  // 通过 GDI+ PrivateFontCollection 直接从 exe 旁 fonts/ 加载，Win7 无需安装字体也能打印手写体；
+  // 同时提供「安装手写字体到系统」入口（当前用户字体目录，无需管理员）。
+  public static class PrivateFonts
+  {
+    public const string FileName = "MaShanZheng-Regular.ttf";
+    public const string Family = "Ma Shan Zheng";
+    public const string Label = "手写体（内置）";
+    public const string LicenseName = "OFL-MaShanZheng.txt";
+    private static System.Drawing.Text.PrivateFontCollection pfc;
+
+    public static string FontPath
+    {
+      get { return System.IO.Path.Combine(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "fonts"), FileName); }
+    }
+    public static bool Available { get { return pfc != null && pfc.Families.Length > 0; } }
+
+    public static void Load()
+    {
+      if (pfc != null) return;
+      string path = FontPath;
+      if (!System.IO.File.Exists(path)) return;
+      try
+      {
+        System.Drawing.Text.PrivateFontCollection c = new System.Drawing.Text.PrivateFontCollection();
+        c.AddFontFile(path);
+        if (c.Families.Length > 0) pfc = c;
+      }
+      catch { pfc = null; }
+    }
+
+    // 供 GdiEngine.MakeFont 使用：命中内置字体时返回对应 FontFamily（无需系统安装）
+    public static System.Drawing.FontFamily Find(string family)
+    {
+      if (pfc == null || string.IsNullOrEmpty(family)) return null;
+      foreach (System.Drawing.FontFamily f in pfc.Families) if (f.Name == family) return f;
+      return null;
+    }
+  }
+
   // 统一字库：排版页全局字体与 DIY 条目字体共用这一份列表，避免两处漂移。
   // 手写/书法风格：华文行楷（STXINGKA.TTF）、楷体、隶书、华文隶书（STLITI）、华文新魏（STXINWEI），
   // 中文版 Windows / Office 环境通常自带；若目标机未安装，
   // GdiEngine.MakeFont 会捕获异常回退 SimSun，不会崩。
+  // 另附「手写体（内置）」= 随包分发的 OFL 字体，Win7 精简版也能直接用。
   public static class FontCatalog
   {
     public static readonly string[] All = new string[] {
@@ -508,9 +549,19 @@ namespace XingYeJiLabel
           }
         }
         catch { foreach (string n in All) ok.Add(n); }
+        // 内置手写体排在首位：只要 fonts/ 下的字体文件存在，任何 Win7 都能选到
+        if (PrivateFonts.Available) ok.Insert(0, PrivateFonts.Label);
         installed = ok.ToArray();
       }
       return installed;
+    }
+
+    public static void Reset() { installed = null; }
+
+    // UI 显示名 → GDI+ 实际字体族名（内置手写体标签映射到 Ma Shan Zheng）
+    public static string FamilyOf(string name)
+    {
+      return name == PrivateFonts.Label ? PrivateFonts.Family : name;
     }
   }
 
