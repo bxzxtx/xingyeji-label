@@ -957,6 +957,16 @@ namespace XingYeJiLabel
       if (sel) e.DrawFocusRectangle();
     }
 
+    // 「+」悬停提示：写进状态栏计数行（lblPresetCount），不用浮层 ToolTip——
+    // ToolTip.Show 弹在鼠标附近会盖住列表客户区，鼠标移近被浮层截获 →
+    // MouseLeave 隐藏 → MouseMove 再弹，死循环闪烁（用户实测 + 号悬停闪烁）
+    private void PlusHoverHint(bool on)
+    {
+      if (lblPresetCount == null) return;
+      if (on) lblPresetCount.Text = "「+」= 单击加入打印队列（双击整行也可加入）";
+      else lblPresetCount.Text = "显示 " + visiblePresets.Count + " / 共 " + d.presets.Count + " 个预设（双击加入队列）";
+    }
+
     // 常规信息行：保质期 7 天 · 冷冻 · 默认 1 张（保质期/储存方式为空时自动跳过）
     private static string PresetInfoLine(Preset p)
     {
@@ -1462,23 +1472,25 @@ namespace XingYeJiLabel
 
     private void InitializeLicense()
     {
-      // 试用期起点：数据文件与注册表双备份，取最早者（删任一处都无法重置试用）
+      // 试用期起点：数据文件（随 exe 目录）+ 注册表 + %APPDATA% 文件三处备份，取最早者
+      // （换目录/换版本安装、注册表写入被安全软件拦截时，试用期都不会重置，用户实测反馈）
       string today = License.Today().ToString("yyyy-MM-dd");
       string file = d.trialFirstRun;
       string reg = License.RegGet(License.RegFirstRun);
-      if (string.IsNullOrEmpty(file) && string.IsNullOrEmpty(reg))
+      string ad = License.FileGet();
+      if (string.IsNullOrEmpty(file) && string.IsNullOrEmpty(reg) && string.IsNullOrEmpty(ad))
       {
         d.trialFirstRun = today;
         License.RegSet(License.RegFirstRun, today);
+        License.FileSet(today);
         Save();
       }
       else
       {
-        string earliest = string.IsNullOrEmpty(file) || string.IsNullOrEmpty(reg)
-          ? (file ?? reg)
-          : (string.CompareOrdinal(file, reg) < 0 ? file : reg);
+        string earliest = EarliestYmd(EarliestYmd(file, reg), ad);
         d.trialFirstRun = earliest;
         if (reg != earliest) License.RegSet(License.RegFirstRun, earliest);
+        if (ad != earliest) License.FileSet(earliest);
       }
       // 注册码：数据文件为准，文件丢失时从注册表恢复
       if (string.IsNullOrEmpty(d.licCode))
@@ -1490,6 +1502,14 @@ namespace XingYeJiLabel
       UpdateLicenseTitle();
       // 到期前 3 天：每次打开程序提醒一次免费换发（挂在 Shown：窗口已显示，弹窗不会被主窗挡住）
       this.Shown += delegate { RemindExpirySoon(); };
+    }
+
+    // 两处试用起点备份中取更早的一个（空值视为无穷晚）；格式 yyyy-MM-dd
+    private static string EarliestYmd(string a, string b)
+    {
+      if (string.IsNullOrEmpty(a)) return b ?? "";
+      if (string.IsNullOrEmpty(b)) return a;
+      return string.CompareOrdinal(a, b) < 0 ? a : b;
     }
 
     private DateTime TrialStart()
@@ -2230,8 +2250,14 @@ namespace XingYeJiLabel
       return d;
     }
 
-    // 把随包内置手写字体安装到当前用户字体目录（Win7 支持、无需管理员）；
-    // 不装也能用——程序启动已用 PrivateFontCollection 直接加载 exe 旁 fonts/ 下的字体
+    // 把随包内置手写字体安装到系统（不装也能用——程序启动已用 PrivateFontCollection
+    // 直接加载 exe 旁 fonts/ 下的字体）。分两级：
+    //   ① 用户级（Win10 1803+ 免管理员）：拷到 %LOCALAPPDATA%\Microsoft\Windows\Fonts + HKCU 字体注册表；
+    //   ② 全机级回退（Win7 等老系统无用户字体注册表）：拷到 %WINDIR%\Fonts + HKLM，需管理员；
+    //      无管理员权限时打开字体文件所在目录，引导用户右键「安装」。
+    // 旧实现两处必炸（用户实测）：a) 重复安装时 File.Copy(overwrite) 撞上系统字体缓存
+    // 锁定 →「正由另一进程使用」——文件已在被系统加载，覆盖根本没必要；
+    // b) Win7 无 HKCU\...\Fonts 键，OpenSubKey(writable) 返回 null → 旧版直接报「打不开用户字体注册表」。
     private void InstallHandwritingFont()
     {
       string src = PrivateFonts.FontPath;
@@ -2240,23 +2266,71 @@ namespace XingYeJiLabel
         MessageBox.Show(this, "未找到内置手写字体文件：\n" + src + "\n\n请确认下载了完整发行包且保留了 fonts 文件夹。", "提示");
         return;
       }
+      const string regName = "Ma Shan Zheng (TrueType)";
       try
       {
+        // ---- ① 用户级安装（Win10 1803+ / Win11，无需管理员）----
         string userFonts = System.IO.Path.Combine(
           Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
           @"Microsoft\Windows\Fonts");
         if (!System.IO.Directory.Exists(userFonts)) System.IO.Directory.CreateDirectory(userFonts);
         string dst = System.IO.Path.Combine(userFonts, PrivateFonts.FileName);
-        System.IO.File.Copy(src, dst, true);
+        if (!System.IO.File.Exists(dst))
+          System.IO.File.Copy(src, dst, false);
+        else
+        {
+          // 字体已被系统加载时文件被锁，「正由另一进程使用」= 之前已装好，跳过覆盖即可
+          try { System.IO.File.Copy(src, dst, true); }
+          catch (System.IO.IOException) { /* 已在用：视为已安装，继续写注册表 */ }
+        }
         using (Microsoft.Win32.RegistryKey rk = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
           "Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", true))
         {
-          if (rk == null) throw new Exception("无法打开用户字体注册表");
-          rk.SetValue("Ma Shan Zheng (TrueType)", dst);
+          if (rk != null)
+          {
+            rk.SetValue(regName, dst);
+            FontCatalog.Reset();
+            MessageBox.Show(this, "手写字体「马善政毛笔楷书（Ma Shan Zheng）」已安装到当前用户，无需管理员权限。\n" +
+              "重启程序后，在字体列表选「手写体（内置）」或「Ma Shan Zheng」即可；其他软件也能使用。", "安装完成");
+            return;
+          }
         }
-        FontCatalog.Reset();
-        MessageBox.Show(this, "手写字体「马善政毛笔楷书（Ma Shan Zheng）」已安装到当前用户，无需管理员权限。\n" +
-          "重启程序后，在字体列表选「手写体（内置）」或「Ma Shan Zheng」即可；其他软件也能使用。", "安装完成");
+
+        // ---- ② 回退：Win7/老系统没有用户字体注册表 → 尝试全机安装（需管理员）----
+        string winFonts = System.IO.Path.Combine(
+          System.IO.Path.GetDirectoryName(Environment.SystemDirectory), "Fonts");
+        string dst2 = System.IO.Path.Combine(winFonts, PrivateFonts.FileName);
+        try
+        {
+          if (!System.IO.File.Exists(dst2))
+            System.IO.File.Copy(src, dst2, false);
+          else
+          {
+            try { System.IO.File.Copy(src, dst2, true); }
+            catch (System.IO.IOException) { /* 已被系统加载：视为已安装 */ }
+          }
+          using (Microsoft.Win32.RegistryKey lm = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+            "Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", true))
+          {
+            if (lm == null) throw new Exception("无法打开系统字体注册表");
+            lm.SetValue(regName, PrivateFonts.FileName);   // 系统字体注册表值 = 文件名（相对 %WINDIR%\Fonts）
+          }
+          FontCatalog.Reset();
+          MessageBox.Show(this, "手写字体「马善政毛笔楷书（Ma Shan Zheng）」已安装到本机（所有用户可用）。\n" +
+            "重启程序后，在字体列表选「手写体（内置）」或「Ma Shan Zheng」即可。", "安装完成");
+          return;
+        }
+        catch (UnauthorizedAccessException) { /* 无管理员权限 → 走引导 */ }
+        catch (System.Security.SecurityException) { /* 同上 */ }
+
+        // ---- ③ 两级都不可行（如 Win7 未以管理员运行）：引导手动安装 ----
+        MessageBox.Show(this,
+          "当前系统需要管理员权限才能把字体装给所有软件使用（程序内已可直接使用内置手写体，无需安装）。\n\n" +
+          "如需给其他软件使用，二选一：\n" +
+          "  · 右键「以管理员身份运行」本程序后再点一次「安装手写体到系统」；\n" +
+          "  · 或在接下来打开的文件夹里，右键字体文件 →「安装」。",
+          "需要管理员权限");
+        try { System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + src + "\""); } catch { }
       }
       catch (Exception ex) { MessageBox.Show(this, "安装字体失败：" + ex.Message, "错误"); }
     }

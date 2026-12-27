@@ -759,7 +759,7 @@ internal static class Verify
       diyCardsCs.IndexOf("header.SetBounds(1, 1, iw, 400);") >= 0 &&
       diyCardsCs.IndexOf("header.PerformLayout();") >= 0 &&
       diyCardsCs.IndexOf("if (c.Visible && c.Bottom + c.Margin.Bottom > hh) hh = c.Bottom + c.Margin.Bottom;") >= 0 &&
-      diyCardsCs.IndexOf("if (row.kind != \"para\") ed.Height = ed.Font.Height + 9;") >= 0 &&
+      diyCardsCs.IndexOf("if (row.kind != \"para\") ed.Height = ed.Font.Height + 12;") >= 0 &&   // v.52 边框占位 +3px
       diyCardsCs.IndexOf("y += c.Height + 10;") >= 0, "diy card compact layout");
     Check("DIY 底部按钮栏紧凑单行（非两列均分大按钮，源码级）",
       mainCs.IndexOf("FlowLayoutPanel diyBar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 30") >= 0 &&
@@ -1552,8 +1552,8 @@ internal static class Verify
       logicCs.IndexOf("private void Status(string s) { if (statusText != null) statusText.Text = s; }") >= 0 &&
       logicCs.IndexOf("if (statusPath != null) statusPath.Text = \"数据：\" + DataStore.DataPath;") >= 0,
       "license init order");
-    Check("试用与授权状态链（双备份最早者 + 注册表恢复 + 三处打印门禁，源码级）",
-      logicCs.IndexOf("string.CompareOrdinal(file, reg) < 0 ? file : reg") >= 0 &&
+    Check("试用与授权状态链（三处备份取最早 + 注册表恢复 + 三处打印门禁，源码级）",
+      logicCs.IndexOf("EarliestYmd(EarliestYmd(file, reg), ad);") >= 0 &&
       logicCs.IndexOf("License.RegGet(License.RegLicCode)") >= 0 &&
       logicCs.IndexOf("if (!EnsureCanPrint()) return;") >= 0 && Count(logicCs, "if (!EnsureCanPrint()) return;") == 3 &&
       logicCs.IndexOf("private bool OpenLicenseDialog()") >= 0 &&
@@ -1587,7 +1587,9 @@ internal static class Verify
       diyCardsCs.IndexOf("HeaderBand = Color.FromArgb(223, 231, 243)") >= 0 &&
       diyCardsCs.IndexOf("ed.BackColor = on ? DiyCards.CardColor : Color.White;") >= 0 &&
       diyCardsCs.IndexOf("y += c.Height + 10;") >= 0 &&
-      Count(diyCardsCs, "BorderStyle = BorderStyle.None,") >= 3 &&
+      // v.52：容器仍无边框线，但输入框编辑态带 FixedSingle 边框 + 纯白底（键值对两框一眼可辨）
+      Count(diyCardsCs, "BorderStyle = BorderStyle.FixedSingle") >= 3 &&
+      diyCardsCs.IndexOf("kvPanel = new Panel { BackColor = DiyCards.CardColor };") >= 0 &&
       logicCs.IndexOf("DiyCardRowBase = 174") >= 0 &&
       logicCs.IndexOf("diyGrid.RowStyles[2].Height = DiyCardRowBase + extra;") >= 0 &&
       logicCs.IndexOf("new RowStyle(SizeType.Absolute, 34))") >= 0,
@@ -1604,12 +1606,32 @@ internal static class Verify
       logicCs.IndexOf("private void AddSelectedPresets()") >= 0 &&
       logicCs.IndexOf("lstPresets.SelectedIndices.CopyTo(idxs, 0);") >= 0 &&
       logicCs.IndexOf("private static Rectangle PresetPlusRect(Rectangle row)") >= 0 &&
-      mainCs.IndexOf("presetPlusTip.Show(\"单击「+」加入打印队列") >= 0 &&
-      // 防抖：Show/Hide 必须在 hover 变化分支内（MouseMove 每次重弹 tooltip 会来回抖动，用户实测）
+      mainCs.IndexOf("PlusHoverHint(true);") >= 0 &&
+      // v.52：提示改走状态栏 PlusHoverHint（ToolTip 浮层抢鼠标 → MouseLeave/Show 死循环闪烁），
+      // 悬停状态仍只在 hover 变化分支刷新；列表双缓冲
+      Count(mainCs, "presetPlusTip") == 0 &&
+      mainCs.IndexOf("else PlusHoverHint(false);") >= 0 &&
       mainCs.IndexOf("presetPlusHover = nowHover;") >= 0 &&
-      mainCs.IndexOf("else presetPlusTip.Hide(lstPresets);") >= 0 &&
+      mainCs.IndexOf("lstPresets = new DblBufListBox();") >= 0 &&
+      logicCs.IndexOf("private void PlusHoverHint(bool on)") >= 0 &&
+      logicCs.IndexOf("lblPresetCount.Text = \"「+」= 单击加入打印队列") >= 0 &&
       mainCs.IndexOf("lstPresets.Click += delegate") >= 0,
       "multi select & plus button");
+    // ---- v.52：DIY 卡片撑满整行 + 试用期三处备份 ----
+    Check("DIY 卡片左侧留边距且向右拉伸至滚动条边界（源码级）",
+      diyCardsCs.IndexOf("int left = 8;") >= 0 &&
+      diyCardsCs.IndexOf("c.Left = left;") >= 0 &&
+      diyCardsCs.IndexOf("int w = ClientSize.Width - barW - left - 2;") >= 0 &&
+      diyCardsCs.IndexOf("card.LayoutCard(w);") >= 0,
+      "diy full width margin");
+    Check("试用期三处备份取最早（换目录/换版本/注册表被拦都不再重置 30 天，源码级）",
+      licCs.IndexOf("trial-first.txt") >= 0 &&
+      licCs.IndexOf("public static string FileGet()") >= 0 &&
+      licCs.IndexOf("public static void FileSet(string val)") >= 0 &&
+      logicCs.IndexOf("License.FileSet(today);") >= 0 &&
+      logicCs.IndexOf("EarliestYmd(EarliestYmd(file, reg), ad);") >= 0 &&
+      logicCs.IndexOf("private static string EarliestYmd(string a, string b)") >= 0,
+      "trial triple backup");
     Check("按钮悬停四边恒定 + 背景/文字对比度配色（源码级）",
       themeCs.IndexOf("FlatStyle.Popup") < 0 &&
       themeCs.IndexOf("public static readonly Color HoverBg") >= 0 &&
@@ -1634,6 +1656,15 @@ internal static class Verify
       logicCs.IndexOf("private void InstallHandwritingFont()") >= 0 &&
       System.IO.File.Exists(System.IO.Path.Combine(System.IO.Path.Combine(appDir, "fonts"), "MaShanZheng-Regular.ttf")),
       "bundled handwriting font");
+    // ---- v.52：安装手写体三级回退（用户实测：重复安装撞字体缓存锁 + Win7 无用户字体注册表）----
+    Check("安装手写体三级回退（重复安装不覆盖被锁文件 + Win7 全机回退 + 无权限引导手动安装，源码级）",
+      logicCs.IndexOf("const string regName = \"Ma Shan Zheng (TrueType)\";") >= 0 &&
+      Count(logicCs, "catch (System.IO.IOException)") >= 2 &&
+      logicCs.IndexOf("Registry.LocalMachine.OpenSubKey(") >= 0 &&
+      logicCs.IndexOf("需要管理员权限") >= 0 &&
+      logicCs.IndexOf("/select,") >= 0 &&
+      logicCs.IndexOf("无法打开用户字体注册表") < 0,
+      "font install fallback");
 
     Console.WriteLine("VERIFY " + (fail == 0 ? "OK" : ("FAILED " + fail)));
     if (fail > 0) Environment.Exit(1);

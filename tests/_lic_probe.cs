@@ -19,6 +19,9 @@ static class LicProbe
     // 确定性钩子：机器码与"今天"均可注入
     License.MachineCodeHook = delegate { return "A1B2-C3D4-E5F6-0708"; };
     DateTime fakeToday = new DateTime(2026, 12, 25);
+    // 一年期码由 LicenseGen 以「签发当日真实日期」+1 年为到期日，探针断言必须按真实日期
+    // 推算（曾写死 20271225，两天后运行即误报 FAIL——环境事实遮住代码分支）
+    DateTime realToday = DateTime.Today;
     License.TodayHook = delegate { return fakeToday; };
 
     Check(License.MachineCode().Length == 19 && License.NormMachine(License.MachineCode()) == "A1B2C3D4E5F60708",
@@ -36,7 +39,7 @@ static class LicProbe
       string code1y = codes[0], codeExp = codes[1], codePerm = codes[2];
 
       License.LicenseState s1 = License.Evaluate(code1y, fakeToday.AddDays(-3));
-      Check(s1.licensed && s1.expiry == "20271225" && s1.name == "测试用户",
+      Check(s1.licensed && s1.expiry == realToday.AddYears(1).ToString("yyyyMMdd") && s1.name == "测试用户",
         "默认一年期注册码有效", "licensed=" + s1.licensed + " expiry=" + s1.expiry + " name=" + s1.name);
 
       License.LicenseState s2 = License.Evaluate(codeExp, fakeToday);
@@ -47,8 +50,8 @@ static class LicProbe
       Check(s3.licensed && s3.expiry == "" && s3.name == "永久用户",
         "永久注册码有效", "licensed=" + s3.licensed + " expiry=" + s3.expiry + " name=" + s3.name);
 
-      // 一年期到点（2027-12-26）→ 失效 + codeExpired 引导续期（Today 钩子拨到到期次日）
-      License.TodayHook = delegate { return fakeToday.AddYears(1).AddDays(1); };
+      // 一年期到点（真实签发日 +1 年的次日）→ 失效 + codeExpired 引导续期
+      License.TodayHook = delegate { return realToday.AddYears(1).AddDays(1); };
       License.LicenseState s4 = License.Evaluate(code1y, fakeToday);
       License.TodayHook = delegate { return fakeToday; };
       Check(!s4.licensed && s4.codeExpired,

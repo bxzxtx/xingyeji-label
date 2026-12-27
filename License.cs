@@ -27,6 +27,37 @@ public static class License
   public const string RegFirstRun = "FirstRun";
   public const string RegLicCode = "LicCode";
 
+  // 第三备份：%APPDATA%\XingYeJiLabel\trial-first.txt（用户级，与安装目录/版本无关）。
+  // 只有「数据文件（随 exe 目录）+ 注册表」两处时，安全软件拦下注册表写入（RegSet 静默失败）
+  // 再换目录/换版本安装，两处全空 → 试用期重新计 30 天（用户实测）。三处取最早者兜底。
+  public static string AppDataTrialPath()
+  {
+    return System.IO.Path.Combine(
+      System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "XingYeJiLabel"),
+      "trial-first.txt");
+  }
+
+  public static string FileGet()
+  {
+    try
+    {
+      string p = AppDataTrialPath();
+      return System.IO.File.Exists(p) ? System.IO.File.ReadAllText(p).Trim() : null;
+    }
+    catch { return null; }
+  }
+
+  public static void FileSet(string val)
+  {
+    try
+    {
+      string p = AppDataTrialPath();
+      System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(p));
+      System.IO.File.WriteAllText(p, val == null ? "" : val);
+    }
+    catch { }
+  }
+
   // 测试注入钩子（运行时探针用；主程序不赋值）
   public static Func<string> MachineCodeHook = null;
   public static Func<DateTime> TodayHook = null;

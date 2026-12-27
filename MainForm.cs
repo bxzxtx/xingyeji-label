@@ -35,7 +35,6 @@ namespace XingYeJiLabel
     private ComboBox groupFilter;
     private ListBox lstPresets;
     private int presetPlusHover = -1;     // 预设行右侧「+」按钮悬停行
-    private ToolTip presetPlusTip;        // 悬停文字提示
     private int lastPlusTick;             // 防双击「+」重复入队
     private FlowLayoutPanel letterBar;
     // 字母条已并入搜索框：单击字母=追加进 search.Text 组合拼音首字母（旧 letterFilter 单字母过滤已废弃）
@@ -477,7 +476,8 @@ namespace XingYeJiLabel
       for (char c = 'A'; c <= 'Z'; c++) AddLetterChip(c.ToString());
       UpdateLetterChipStyles();
 
-      lstPresets = new ListBox();
+      // 双缓冲列表：hover 局部重绘整行时不再擦背景，「+」行不再闪（用户实测）
+      lstPresets = new DblBufListBox();
       lstPresets.Dock = DockStyle.Fill;
       lstPresets.IntegralHeight = false;
       // 两行卡片式条目：第一行 类型+品名，第二行 常规信息（保质期 / 储存方式 / 默认张数）
@@ -485,15 +485,15 @@ namespace XingYeJiLabel
       // 两行卡片需要 42px：此前 34px 第二行「保质期 · 储存方式 · 默认 N 张」被截
       lstPresets.ItemHeight = 42;
       lstPresets.DrawItem += DrawPresetItem;
-      presetPlusTip = new ToolTip();
       lstPresets.MouseMove += delegate(object sender, MouseEventArgs e)
       {
         int idx = lstPresets.IndexFromPoint(e.Location);
         bool onPlus = idx >= 0 && idx < visiblePresets.Count &&
                       PresetPlusRect(lstPresets.GetItemRectangle(idx)).Contains(e.Location);
         int nowHover = onPlus ? idx : -1;
-        // Show/Hide 只在「进入/离开 + 区域」时各调一次：MouseMove 里重复 Show 会不停重置
-        // tooltip 窗口，而 tooltip 弹在鼠标下方又反过来打断 MouseMove → 悬停来回抖动（用户实测）
+        // 提示文字进状态栏（lblPresetCount），不用 ToolTip.Show：浮层弹在鼠标附近会
+        // 盖住列表客户区，鼠标移近被弹窗截获 → MouseLeave 隐藏 → MouseMove 再弹，
+        // 死循环闪烁（用户实测「移动到任意+上面都会闪」）。状态栏零浮层、零闪烁。
         if (nowHover != presetPlusHover)
         {
           int prev = presetPlusHover;
@@ -502,9 +502,9 @@ namespace XingYeJiLabel
           if (nowHover >= 0)
           {
             lstPresets.Invalidate(lstPresets.GetItemRectangle(nowHover));
-            presetPlusTip.Show("单击「+」加入打印队列（双击整行也可加入）", lstPresets, e.X, e.Y + 16);
+            PlusHoverHint(true);
           }
-          else presetPlusTip.Hide(lstPresets);
+          else PlusHoverHint(false);
         }
         lstPresets.Cursor = onPlus ? Cursors.Hand : Cursors.Default;
       };
@@ -514,7 +514,7 @@ namespace XingYeJiLabel
         presetPlusHover = -1;
         if (prev >= 0 && prev < lstPresets.Items.Count) lstPresets.Invalidate(lstPresets.GetItemRectangle(prev));
         lstPresets.Cursor = Cursors.Default;
-        presetPlusTip.Hide(lstPresets);
+        PlusHoverHint(false);
       };
       lstPresets.Click += delegate(object sender, EventArgs e)
       {
@@ -1691,6 +1691,15 @@ namespace XingYeJiLabel
     public BufferedPanel()
     {
       SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
+    }
+  }
+
+  // 双缓冲 ListBox：自绘两行卡片 + 「+」悬停整行局部重绘时不再擦背景闪烁（用户实测）
+  internal class DblBufListBox : ListBox
+  {
+    public DblBufListBox()
+    {
+      DoubleBuffered = true;
     }
   }
 }

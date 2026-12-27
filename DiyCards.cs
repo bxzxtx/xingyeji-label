@@ -267,15 +267,19 @@ namespace XingYeJiLabel
       try
       {
         int barW = SystemInformation.VerticalScrollBarWidth;
-        int w = ClientSize.Width - barW - 8;
+        // 左 8px 边距 + 右贴到滚动条边界（仅留 2px 呼吸缝）：
+        // 此前 w 多减了 8 且卡片贴 x=0，表现为「右侧空一截、左侧反而不留边距」（用户截图反馈）
+        int left = 8;
+        int w = ClientSize.Width - barW - left - 2;
         if (w < 200) w = 200;
         int y = 2;
         foreach (Control c in stack.Controls)
         {
           DiyCard card = c as DiyCard;
           if (card == null) continue;
-          card.LayoutCard(w - 4);
+          card.LayoutCard(w);
           c.Top = y;
+          c.Left = left;
           y += c.Height + 10;   // 间距 10px：灰蓝画布透出更宽缝隙，两条目一眼分开（用户反馈）
         }
         // 内容底缘不计最后一张卡后的 7px 间距：否则卡片明明放得下（底缘 ≤ 可视高）
@@ -425,27 +429,30 @@ namespace XingYeJiLabel
 
       // ---- 主文本编辑器 ----
       // 行条目压成单行高：RichTextBox 默认高度是 96px，不压缩的话每个行条目白白占三倍高度
+      // 编辑态带 FixedSingle 边框 + 纯白底：输入区一眼可辨（用户反馈「输入框不明显、
+      // 键值对两个输入框看不出来是两个表单」）；只读态仍无边框融卡底（SetReadOnly 切换）
       ed = new RichTextBox
       {
-        BorderStyle = BorderStyle.None,
+        BorderStyle = BorderStyle.FixedSingle,
         Font = new Font("Microsoft YaHei UI", 10F),
         Multiline = row.kind == "para",
         WordWrap = row.kind == "para",
-        BackColor = Theme.Stripe   // 无边框下用极浅底色标示可输入区（与白卡片区分）
+        BackColor = Color.White
       };
-      if (row.kind != "para") ed.Height = ed.Font.Height + 9;
+      if (row.kind != "para") ed.Height = ed.Font.Height + 12;   // FixedSingle 边框占位，比无边框多留 3px
       HookEditor(ed);
       ed.GotFocus += delegate { lastFocus = ed; };
       if (row.kind == "kv")
       {
         // 键值对：字段与值同排一行，输入内容合成单行「字段：值」（行改为单行，内容为一行）
-        kvPanel = new Panel { BackColor = Color.White };
+        // 容器回到卡底色：两个带边框白底输入框 + 冒号，一眼看出是两个表单
+        kvPanel = new Panel { BackColor = DiyCards.CardColor };
         edKey = new RichTextBox
         {
-          BorderStyle = BorderStyle.None,
+          BorderStyle = BorderStyle.FixedSingle,
           Font = new Font("Microsoft YaHei UI", 10F),
           Multiline = false, WordWrap = false,
-          BackColor = Theme.Stripe,
+          BackColor = Color.White,
           Left = 0, Top = 1, Width = 100, Height = ed.Height - 2
         };
         kvColon = new Label { Text = "：", AutoSize = true, Left = 104, Top = 2, ForeColor = Color.DimGray };
@@ -464,13 +471,13 @@ namespace XingYeJiLabel
       tailPanel.Controls.Add(tailLbl);
       edTail = new RichTextBox
       {
-        BorderStyle = BorderStyle.None,
+        BorderStyle = BorderStyle.FixedSingle,
         Font = new Font("Microsoft YaHei UI", 10F),
         Multiline = false,
         WordWrap = false,
-        BackColor = Theme.Stripe,
+        BackColor = Color.White,
         Left = 38, Top = 1,
-        Height = 21
+        Height = 23
       };
       tailPanel.Controls.Add(edTail);
       HookEditor(edTail);
@@ -550,22 +557,23 @@ namespace XingYeJiLabel
       focus.Focus();
     }
 
-    // 只读显示：工具栏隐藏、文本只读无边框（像纯信息展示）；解锁后恢复可编辑
+    // 只读显示：工具栏隐藏、文本无边框融卡底（像纯信息展示）；
+    // 解锁后恢复编辑态 = FixedSingle 边框 + 纯白输入区（用户反馈「输入框不明显」）
     internal void SetReadOnly(bool on)
     {
       header.Visible = !on;
       ed.ReadOnly = on;
-      ed.BorderStyle = BorderStyle.None;
+      ed.BorderStyle = on ? BorderStyle.None : BorderStyle.FixedSingle;
       ed.BackColor = on ? DiyCards.CardColor : Color.White;
       if (edKey != null)
       {
         edKey.ReadOnly = on;
-        edKey.BorderStyle = BorderStyle.None;
+        edKey.BorderStyle = on ? BorderStyle.None : BorderStyle.FixedSingle;
         edKey.BackColor = on ? DiyCards.CardColor : Color.White;
       }
       if (kvColon != null) kvColon.ForeColor = on ? Color.FromArgb(40, 40, 40) : Color.DimGray;
       edTail.ReadOnly = on;
-      edTail.BorderStyle = BorderStyle.None;
+      edTail.BorderStyle = on ? BorderStyle.None : BorderStyle.FixedSingle;
       edTail.BackColor = on ? DiyCards.CardColor : Color.White;
       tailPanel.BackColor = on ? DiyCards.CardColor : DiyCards.HeaderBand;   // 编辑态深一档与白输入区区分
     }

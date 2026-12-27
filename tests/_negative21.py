@@ -1529,15 +1529,59 @@ try:
     shutil.copy(nsi_bak, nsi)
     os.remove(nsi_bak)
 
-    # ---- case116：+ 悬停 tooltip 撤出变化分支（每次 MouseMove 重弹）→ 防抖断言变红 ----
+    # ---- case116：+ 悬停提示撤出变化分支 → 防抖断言变红 ----
     d = open(main, encoding='utf-8').read()
-    d = d.replace('else presetPlusTip.Hide(lstPresets);', '// negative116: hide moved out of hover branch')
+    d = d.replace('else PlusHoverHint(false);', '// negative116: hint moved out of hover branch')
     open(main, 'w', encoding='utf-8').write(d)
     out = run_verify()
     if 'VERIFY OK' in out:
         fails.append('case116: 期望变红但 VERIFY OK')
     else:
-        print('case116 变红 OK (plus tooltip debounce)')
+        print('case116 变红 OK (plus hint debounce)')
+    restore()
+
+    # ---- case117：DIY 输入框退回无边框 → 输入框边框断言变红 ----
+    d = open(diy, encoding='utf-8').read()
+    d = d.replace('BorderStyle = BorderStyle.FixedSingle,', 'BorderStyle = BorderStyle.None,   // negative117')
+    open(diy, 'w', encoding='utf-8').write(d)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case117: 期望变红但 VERIFY OK')
+    else:
+        print('case117 变红 OK (diy input border)')
+    restore()
+
+    # ---- case118：试用期第三备份（%APPDATA%）被移除 → 三重备份断言变红 ----
+    d = open(logic, encoding='utf-8').read()
+    d = d.replace('License.FileSet(today);', '// negative118: appdata backup removed')
+    open(logic, 'w', encoding='utf-8').write(d)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case118: 期望变红但 VERIFY OK')
+    else:
+        print('case118 变红 OK (trial triple backup)')
+    restore()
+
+    # ---- case119：DIY 卡片不再撑满/不再留左边距 → 宽度断言变红 ----
+    d = open(diy, encoding='utf-8').read()
+    d = d.replace('c.Left = left;', '// negative119: left margin removed')
+    open(diy, 'w', encoding='utf-8').write(d)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case119: 期望变红但 VERIFY OK')
+    else:
+        print('case119 变红 OK (diy full width)')
+    restore()
+
+    # ---- case120：手写体安装退回旧实现（覆盖被锁文件 + 报「无法打开用户字体注册表」）→ 回退断言变红 ----
+    d = open(logic, encoding='utf-8').read()
+    d = d.replace('catch (System.IO.IOException) { /* 已在用：视为已安装，继续写注册表 */ }', '// negative120: overwrite locked file')
+    open(logic, 'w', encoding='utf-8').write(d)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case120: 期望变红但 VERIFY OK')
+    else:
+        print('case120 变红 OK (font install fallback)')
     restore()
 
     shutil.copy(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29', os.path.join(root, 'WheelNumeric.cs'))
@@ -1564,4 +1608,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：116 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：120 个 case 全部证明会变红，还原后复绿')
