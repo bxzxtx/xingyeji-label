@@ -26,8 +26,9 @@ namespace XingYeJiLabel
       // 双缓冲：容器重排时先合成到后台位图再一次性上屏，避免逐卡片擦白造成闪烁
       SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
       AutoScroll = true;
-      BackColor = Theme.Surface;
-      // 无边框：主窗右下角与新增/编辑弹窗共用本控件，统一去掉外框线（用户反馈「diy 界面取消边框」）
+      BackColor = CanvasColor;
+      // 无边框：主窗右下角与新增/编辑弹窗共用本控件，统一去掉外框线（用户反馈「diy 界面取消边框」）。
+      // 容器辨识改用色阶而不是线：灰蓝画布上的浅灰蓝卡片一眼可辨（用户反馈「容器要有明显的占用」）
       BorderStyle = BorderStyle.None;
       stack = new CardStack();
       Controls.Add(stack);
@@ -46,14 +47,20 @@ namespace XingYeJiLabel
       }
     }
 
+    // 三层色阶（无边框线但有明确层次）：画布灰蓝 → 卡片浅灰蓝 → 输入区纯白。
+    // 上轮去掉描边后卡片与画布同白，「容器看不出来、两个条目看不出是两条」（用户截图反馈）；
+    // 用户同时明确不要边框线 → 改用背景色差呈现容器占用。
+    internal static readonly Color CanvasColor = Color.FromArgb(226, 232, 241);   // 画布：灰蓝
+    internal static readonly Color CardColor = Color.FromArgb(243, 246, 250);     // 卡片：浅灰蓝
+    internal static readonly Color HeaderBand = Color.FromArgb(223, 231, 243);    // 工具条色带：比卡片深一档
+
     // 卡片承载层同样双缓冲：↑↓ 排序/增删时整块一次重绘。
-    // 无边框白底：条目靠工具栏浅色带与间距区隔，不再画外框/卡片描边（用户反馈「取消边框线」）
     private class CardStack : Panel
     {
       public CardStack()
       {
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
-        BackColor = Theme.Surface;
+        BackColor = CanvasColor;
       }
     }
 
@@ -269,11 +276,11 @@ namespace XingYeJiLabel
           if (card == null) continue;
           card.LayoutCard(w - 4);
           c.Top = y;
-          y += c.Height + 7;   // 间距 7px：浅灰画布从缝里透出来，条目之间有明确视觉区隔
+          y += c.Height + 10;   // 间距 10px：灰蓝画布透出更宽缝隙，两条目一眼分开（用户反馈）
         }
         // 内容底缘不计最后一张卡后的 7px 间距：否则卡片明明放得下（底缘 ≤ 可视高）
         // 却因为 y+2 超出 5px 而常驻一条多余的滚动条
-        int contentBottom = stack.Controls.Count > 0 ? y - 5 : y;
+        int contentBottom = stack.Controls.Count > 0 ? y - 8 : y;   // 不计最后一张卡后的 10px 间距（减 2px 顶部 y=2 起）
         int sh = Math.Max(contentBottom, ClientSize.Height);
         // stack 宽度永远预留垂直滚动条宽度：stack 一旦比可用宽度宽哪怕 1px，AutoScroll
         // 会先弹横向滚动条（又吃掉 17px 高度），横/竖滚动状态互相打架，最终卡在
@@ -329,8 +336,8 @@ namespace XingYeJiLabel
     {
       this.owner = owner;
       this.Row = row;
-      BackColor = Theme.Surface;
-      // 无卡片描边：靠工具栏浅色带 + 条目间距分区，去掉所有边框线（用户截图反馈）
+      BackColor = DiyCards.CardColor;
+      // 无描边线：容器占用靠「灰蓝画布上的浅灰蓝卡片 + 白色输入区」三层色阶呈现（用户反馈）
       SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
 
       // ---- 工具栏：徽标 / 字号 / 粗 / 对齐 / 印 / ↑ ↓ × / ＋日期 / ＋行尾 ----
@@ -338,8 +345,8 @@ namespace XingYeJiLabel
       // 会一直保持一行宽、超出卡片宽度的按钮全部被裁掉（用户实测「好多东西不见了」）。
       // 改为宽度由 LayoutCard 指定、行数由 MeasureHeaderHeight 手工测量。
       header = new FlowLayoutPanel { WrapContents = true, AutoSize = false, Margin = new Padding(0), Padding = new Padding(0) };
-      // 工具栏浅色带：无边框线，仅靠浅蓝底色区分工具栏与文本区，避免相邻卡片视觉粘连
-      header.BackColor = Color.FromArgb(240, 245, 251);
+      // 工具栏色带铺满卡片整行（含右侧空位，视觉上工具条区域完整），深一档与卡底区分
+      header.BackColor = DiyCards.HeaderBand;
       Label badge = new Label
       {
         Text = row.kind == "para" ? "段落" : (row.kind == "kv" ? "键值" : "行"),
@@ -452,7 +459,7 @@ namespace XingYeJiLabel
       else Controls.Add(ed);
 
       // ---- 行尾编辑器（默认隐藏）----
-      tailPanel = new Panel { BackColor = Color.FromArgb(247, 247, 247), Visible = false };
+      tailPanel = new Panel { BackColor = DiyCards.CardColor, Visible = false };
       Label tailLbl = new Label { Text = "行尾", AutoSize = true, ForeColor = Color.DimGray, Font = small, Left = 4, Top = 4 };
       tailPanel.Controls.Add(tailLbl);
       edTail = new RichTextBox
@@ -549,18 +556,18 @@ namespace XingYeJiLabel
       header.Visible = !on;
       ed.ReadOnly = on;
       ed.BorderStyle = BorderStyle.None;
-      ed.BackColor = on ? Theme.Surface : Theme.Stripe;
+      ed.BackColor = on ? DiyCards.CardColor : Color.White;
       if (edKey != null)
       {
         edKey.ReadOnly = on;
         edKey.BorderStyle = BorderStyle.None;
-        edKey.BackColor = on ? Theme.Surface : Theme.Stripe;
+        edKey.BackColor = on ? DiyCards.CardColor : Color.White;
       }
       if (kvColon != null) kvColon.ForeColor = on ? Color.FromArgb(40, 40, 40) : Color.DimGray;
       edTail.ReadOnly = on;
       edTail.BorderStyle = BorderStyle.None;
-      edTail.BackColor = on ? Theme.Surface : Theme.Stripe;
-      tailPanel.BackColor = on ? Theme.Surface : Color.FromArgb(247, 247, 247);
+      edTail.BackColor = on ? DiyCards.CardColor : Color.White;
+      tailPanel.BackColor = on ? DiyCards.CardColor : DiyCards.HeaderBand;   // 编辑态深一档与白输入区区分
     }
 
     // 挂接文本编辑器：实时写回绑定行 + 代号高亮 + 段落自动增高

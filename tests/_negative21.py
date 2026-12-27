@@ -1002,11 +1002,14 @@ try:
         print('case72 变红 OK (diy height hscroll compensation)')
     restore()
 
-    # ---- case73：卡片视觉区隔全部撤掉（描边/浅色条/浅灰画布/间距）→ 区隔断言变红 ----
+    # ---- case73：卡片视觉区隔全部撤掉（描边/色带/画布色阶/白输入区/间距）→ 区隔断言变红 ----
     d = open(diy, encoding='utf-8').read()
     d = d.replace('e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);', '; // negative73: no card border')
-    d = d.replace('header.BackColor = Color.FromArgb(219, 231, 244);', '// negative73: no header tint')
-    d = d.replace('BackColor = Color.FromArgb(242, 244, 247);', 'BackColor = Color.White;')
+    d = d.replace('header.BackColor = DiyCards.HeaderBand;', '// negative73: no header tint')
+    d = d.replace('BackColor = CanvasColor;', 'BackColor = Color.White;')
+    d = d.replace('BackColor = DiyCards.CardColor;', 'BackColor = Color.White;')
+    d = d.replace('ed.BackColor = on ? DiyCards.CardColor : Color.White;', 'ed.BackColor = DiyCards.CardColor;')
+    d = d.replace('y += c.Height + 10;', 'y += c.Height + 2;')
     open(diy, 'w', encoding='utf-8').write(d)
     out = run_verify()
     if 'VERIFY OK' in out:
@@ -1511,6 +1514,32 @@ try:
         print('case114 变红 OK (private font)')
     restore()
 
+    # ---- case115：安装目录改回中文 → 英文路径断言变红 ----
+    nsi = os.path.join(root, 'tools', 'setup.nsi')
+    nsi_bak = nsi + '.ncbak'
+    shutil.copy(nsi, nsi_bak)
+    d = open(nsi, encoding='utf-8').read()
+    d = d.replace('InstallDir "$PROGRAMFILES\\${APP_DIR}"', 'InstallDir "$PROGRAMFILES\\${APP_NAME}"')
+    open(nsi, 'w', encoding='utf-8').write(d)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case115: 期望变红但 VERIFY OK')
+    else:
+        print('case115 变红 OK (setup english installdir)')
+    shutil.copy(nsi_bak, nsi)
+    os.remove(nsi_bak)
+
+    # ---- case116：+ 悬停 tooltip 撤出变化分支（每次 MouseMove 重弹）→ 防抖断言变红 ----
+    d = open(main, encoding='utf-8').read()
+    d = d.replace('else presetPlusTip.Hide(lstPresets);', '// negative116: hide moved out of hover branch')
+    open(main, 'w', encoding='utf-8').write(d)
+    out = run_verify()
+    if 'VERIFY OK' in out:
+        fails.append('case116: 期望变红但 VERIFY OK')
+    else:
+        print('case116 变红 OK (plus tooltip debounce)')
+    restore()
+
     shutil.copy(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29', os.path.join(root, 'WheelNumeric.cs'))
     os.remove(os.path.join(root, 'WheelNumeric.cs') + '.ncbak29')
 finally:
@@ -1535,4 +1564,4 @@ if fails:
 if 'VERIFY OK' not in out:
     print('还原后 verify 未复绿，人工检查')
     sys.exit(1)
-print('NEGATIVE21 OK：114 个 case 全部证明会变红，还原后复绿')
+print('NEGATIVE21 OK：116 个 case 全部证明会变红，还原后复绿')

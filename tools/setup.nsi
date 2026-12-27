@@ -9,12 +9,13 @@
   !define ROOT ".."
 !endif
 !define APP_NAME "星野集标签打印"
+!define APP_DIR "XingYeJiLabel"   ; 安装目录用英文：部分用户反馈中文路径不习惯/不兼容
 !define APP_EXE "XingYeJiLabel.exe"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\XingYeJiLabel"
 
 Name "${APP_NAME} ${APP_VERSION}"
 OutFile "${ROOT}\XingYeJiLabel-Setup.exe"
-InstallDir "$PROGRAMFILES\${APP_NAME}"
+InstallDir "$PROGRAMFILES\${APP_DIR}"
 InstallDirRegKey HKLM "${UNINST_KEY}" "InstallLocation"
 RequestExecutionLevel admin
 ShowInstDetails show

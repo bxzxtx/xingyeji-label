@@ -700,7 +700,7 @@ internal static class Verify
       diyCardsCs.IndexOf("private void ToggleTail()") >= 0 &&                      // ＋行尾/移除行尾
       storeCs.IndexOf("r.show = Json.Bool(Json.Get(it, \"show\"), true)") >= 0, "diy structured upgrade");
     Check("DIY 行尾默认隐藏、日期双击/下拉类型化已由自由文本取代（源码级）",
-      diyCardsCs.IndexOf("tailPanel = new Panel { BackColor = Color.FromArgb(247, 247, 247), Visible = false };") >= 0 &&
+      diyCardsCs.IndexOf("tailPanel = new Panel { BackColor = DiyCards.CardColor, Visible = false };") >= 0 &&
       diyCardsCs.IndexOf("Row.rightOn = on;") >= 0 &&
       logicCs.IndexOf("static string DiyValueType(string label)") < 0 &&
       logicCs.IndexOf("DataGridViewComboBoxCell") < 0, "diy tail hidden by default");
@@ -760,7 +760,7 @@ internal static class Verify
       diyCardsCs.IndexOf("header.PerformLayout();") >= 0 &&
       diyCardsCs.IndexOf("if (c.Visible && c.Bottom + c.Margin.Bottom > hh) hh = c.Bottom + c.Margin.Bottom;") >= 0 &&
       diyCardsCs.IndexOf("if (row.kind != \"para\") ed.Height = ed.Font.Height + 9;") >= 0 &&
-      diyCardsCs.IndexOf("y += c.Height + 7;") >= 0, "diy card compact layout");
+      diyCardsCs.IndexOf("y += c.Height + 10;") >= 0, "diy card compact layout");
     Check("DIY 底部按钮栏紧凑单行（非两列均分大按钮，源码级）",
       mainCs.IndexOf("FlowLayoutPanel diyBar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 30") >= 0 &&
       mainCs.IndexOf("btnAddDiy.Height = 26;") >= 0 &&
@@ -792,11 +792,6 @@ internal static class Verify
       diyCardsCs.IndexOf("ResumeLayout(true);") >= 0 &&
       mainCs.IndexOf("if (content.HorizontalScroll.Visible) ch += SystemInformation.HorizontalScrollBarHeight;") >= 0,
       "diy scroll state machine");
-    Check("DIY 无边框视觉区隔（工具栏浅色带 + 间距 7px，源码级）",
-      diyCardsCs.IndexOf("e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);") < 0 &&
-      diyCardsCs.IndexOf("header.BackColor = Color.FromArgb(240, 245, 251);") >= 0 &&
-      diyCardsCs.IndexOf("y += c.Height + 7;") >= 0,
-      "diy card separation");
     Check("DIY 工具栏排序：↑↓× 移到最末（＋日期/＋行尾之后，低频危险操作靠右，源码级）",
       diyCardsCs.IndexOf("header.Controls.Add(btnDate);") >= 0 &&
       diyCardsCs.IndexOf("header.Controls.Add(btnTail);") >= 0 &&
@@ -1583,9 +1578,15 @@ internal static class Verify
       "license persistence & toolchain");
 
     // ---- v.50：DIY 无边框与底部空白回收 / 清单导入导出 / 多选添加 / 悬停配色 / 内置手写字体 ----
-    Check("DIY 去边框 + 弹窗底部空白让给条目编辑区（源码级）",
+    Check("DIY 去边框 + 三层色阶容器辨识 + 弹窗底部空白让给条目编辑区（源码级）",
       diyCardsCs.IndexOf("BorderStyle = BorderStyle.None;") >= 0 &&
       diyCardsCs.IndexOf("e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);") < 0 &&
+      // 色阶三色 + 白输入区 + 10px 间距：无边框线但容器占用一眼可辨（用户反馈「容器要有明显的占用」）
+      diyCardsCs.IndexOf("CanvasColor = Color.FromArgb(226, 232, 241)") >= 0 &&
+      diyCardsCs.IndexOf("CardColor = Color.FromArgb(243, 246, 250)") >= 0 &&
+      diyCardsCs.IndexOf("HeaderBand = Color.FromArgb(223, 231, 243)") >= 0 &&
+      diyCardsCs.IndexOf("ed.BackColor = on ? DiyCards.CardColor : Color.White;") >= 0 &&
+      diyCardsCs.IndexOf("y += c.Height + 10;") >= 0 &&
       Count(diyCardsCs, "BorderStyle = BorderStyle.None,") >= 3 &&
       logicCs.IndexOf("DiyCardRowBase = 174") >= 0 &&
       logicCs.IndexOf("diyGrid.RowStyles[2].Height = DiyCardRowBase + extra;") >= 0 &&
@@ -1604,6 +1605,9 @@ internal static class Verify
       logicCs.IndexOf("lstPresets.SelectedIndices.CopyTo(idxs, 0);") >= 0 &&
       logicCs.IndexOf("private static Rectangle PresetPlusRect(Rectangle row)") >= 0 &&
       mainCs.IndexOf("presetPlusTip.Show(\"单击「+」加入打印队列") >= 0 &&
+      // 防抖：Show/Hide 必须在 hover 变化分支内（MouseMove 每次重弹 tooltip 会来回抖动，用户实测）
+      mainCs.IndexOf("presetPlusHover = nowHover;") >= 0 &&
+      mainCs.IndexOf("else presetPlusTip.Hide(lstPresets);") >= 0 &&
       mainCs.IndexOf("lstPresets.Click += delegate") >= 0,
       "multi select & plus button");
     Check("按钮悬停四边恒定 + 背景/文字对比度配色（源码级）",
@@ -1615,6 +1619,12 @@ internal static class Verify
       Count(mainCs, "FlatStyle.Popup") == 0 && Count(logicCs, "FlatStyle.Popup") == 0 &&
       Count(diyCardsCs, "FlatStyle.Popup") == 0,
       "hover style");
+    // ---- v.51：安装目录英文路径（用户反馈「安装目录路径不要中文」）----
+    Check("安装版默认安装目录为英文路径（源码级）",
+      System.IO.File.Exists(System.IO.Path.Combine(System.IO.Path.Combine(appDir, "tools"), "setup.nsi")) &&
+      System.IO.File.ReadAllText(System.IO.Path.Combine(System.IO.Path.Combine(appDir, "tools"), "setup.nsi")).Contains("InstallDir \"$PROGRAMFILES\\${APP_DIR}\"") &&
+      System.IO.File.ReadAllText(System.IO.Path.Combine(System.IO.Path.Combine(appDir, "tools"), "setup.nsi")).Contains("!define APP_DIR \"XingYeJiLabel\""),
+      "setup english installdir");
     Check("内置 OFL 手写字体（PrivateFontCollection 免安装 + 可选安装到系统，源码级）",
       modelCsFull.IndexOf("public static class PrivateFonts") >= 0 &&
       modelCsFull.IndexOf("MaShanZheng-Regular.ttf") >= 0 &&

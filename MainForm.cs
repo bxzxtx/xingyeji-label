@@ -492,16 +492,21 @@ namespace XingYeJiLabel
         bool onPlus = idx >= 0 && idx < visiblePresets.Count &&
                       PresetPlusRect(lstPresets.GetItemRectangle(idx)).Contains(e.Location);
         int nowHover = onPlus ? idx : -1;
+        // Show/Hide 只在「进入/离开 + 区域」时各调一次：MouseMove 里重复 Show 会不停重置
+        // tooltip 窗口，而 tooltip 弹在鼠标下方又反过来打断 MouseMove → 悬停来回抖动（用户实测）
         if (nowHover != presetPlusHover)
         {
           int prev = presetPlusHover;
           presetPlusHover = nowHover;
           if (prev >= 0 && prev < lstPresets.Items.Count) lstPresets.Invalidate(lstPresets.GetItemRectangle(prev));
-          if (nowHover >= 0) lstPresets.Invalidate(lstPresets.GetItemRectangle(nowHover));
+          if (nowHover >= 0)
+          {
+            lstPresets.Invalidate(lstPresets.GetItemRectangle(nowHover));
+            presetPlusTip.Show("单击「+」加入打印队列（双击整行也可加入）", lstPresets, e.X, e.Y + 16);
+          }
+          else presetPlusTip.Hide(lstPresets);
         }
         lstPresets.Cursor = onPlus ? Cursors.Hand : Cursors.Default;
-        if (onPlus) presetPlusTip.Show("单击「+」加入打印队列（双击整行也可加入）", lstPresets, e.X, e.Y + 16);
-        else presetPlusTip.Hide(lstPresets);
       };
       lstPresets.MouseLeave += delegate
       {
